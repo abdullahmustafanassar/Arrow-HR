@@ -1,0 +1,11 @@
+{
+ "name":"arrow-hr-pilot",
+ "main":"cloudflare.mjs",
+ "compatibility_date":"2026-12-01",
+ "compatibility_flags":["nodejs_compat"],
+ "workers_dev":true,
+ "preview_urls":false,
+ "assets":{"directory":"./public","binding":"ASSETS","html_handling":"none","run_worker_first":true},
+ "durable_objects":{"bindings":[{"name":"HR_PILOT","class_name":"HrPilotStore"}]},
+ "migrations":[{"tag":"v1","new_sqlite_classes":["HrPilotStore"]}]
+}

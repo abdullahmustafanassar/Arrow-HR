@@ -24,3 +24,8 @@ This bundle is a local SQLite pilot. Do not put this version on a public Vercel 
 
 ## Pilot scope versus production
 Employee records, settings, attendance punches, browser approvals, leave requests, pay estimates and administrative records are backed by SQLite. The academy, lifecycle, projects, skills and events screens support basic record management; they are not yet a full learning platform, applicant-tracking system, task suite or personnel document vault. Vacation views show approved leave and the workspace's allowance, not a fully accrued statutory balance. Worksite verification is a browser/GPS check with an exception workflow, not identity verification or hardware attestation.
+
+## Hosted pilot on Cloudflare
+`cloudflare.mjs` and `wrangler.jsonc` provide a separate Workers entry point with static assets and an isolated SQLite Durable Object. The local Node command and database remain independent. The hosted portal is invitation-only; create one-time cryptographically random codes and configure their SHA-256 digests (comma-separated) in the Worker secret `HR_PILOT_INVITE_HASHES`. Never commit the codes or secrets file. Keep the claim/preview account separate from the permanent Arrow Cloudflare account. Only use fictional records in this hosted pilot; production payroll and subscriptions remain disabled.
+
+Deploy first without a custom route. Verify HTTPS, assets, anonymous API denial and a synthetic signup, write, and read. Then add a Worker custom domain for `hr.arrowsolutions-eg.com` in the existing Arrow zone, leaving apex, www and mail untouched. Recheck the custom host before giving access to an invited tester; disable the preview hostname on the permanent deployment if it is unnecessary.
