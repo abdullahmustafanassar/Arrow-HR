@@ -1,0 +1,28 @@
+# Arrow HR Enterprise foundation
+
+An isolated working vertical slice, not an upgrade to the hosted pilot and not a production HR service. It uses fictional employees and no payment, email, attendance location, or actual payroll data.
+
+## Run the review build
+Requires Node 24 or later.
+
+```sh
+npm ci
+npm test
+npm start
+```
+
+Open **http://127.0.0.1:3100**. The synthetic preview is loopback-only, with an in-memory PostgreSQL database (PGlite). The role chooser is test tooling, not sign-in; changing a role is deliberately allowed here. Do not proxy this server to the internet or connect it to real records. Restarting resets data.
+
+1. As **Employee**, create a leave request.
+2. Switch to **Line manager**. Approve it and open its history.
+3. Switch to **Group HR**. Give the second approval; the two decisions remain distinct.
+4. Switch to **Separate company · HR**. Atlas people and requests are absent.
+5. As Group HR, filter the 10,000 generated staff records by name / legal entity and page results. Counts are explicitly page/inbox counts, not company KPIs.
+6. Switch the interface to Arabic RTL or light mode. Directory names, role titles, and company names are stored data, not auto-translated. API errors still return English in this slice.
+
+The application role can append but not update/delete audit events. Keep this distinct from a tamper-evident long-term archive, i.e. privileged infrastructure operators are not covered by application privileges. Row-level security enforces tenant boundaries in the database; the service separately limits manager/employee scope. The preview covers whole-day approval routing, not holiday calculation, leave accrual, statutory leave, attachments, delegated approvals or staffing conflict checks.
+
+## Managed PostgreSQL path
+`schema.sql` is an initial migration for a new isolated database, not a pilot data migration. The provisioner applies it once as the migration owner with role creation permissions; the managed service must allow creating the non-login `arrow_app` role. Create a separate non-owner login (no BYPASSRLS, no superuser, no write access to schema) and grant membership in `arrow_app`. Use `postgres.mjs` only behind verified auth and network boundaries, with certificate validation and managed secret injection. Tenant context is derived from server-side session membership, set transaction-locally, and never taken from an HTTP header in production. The production connection adapter is supplied but not deployed. The acceptance suite runs against PGlite; concurrent connection, pooling, backup and recovery rehearsals on the target managed database are separate release gates.
+
+See [ENTERPRISE-BLUEPRINT.md](ENTERPRISE-BLUEPRINT.md) for the benchmark, complete module scope and readiness gates.

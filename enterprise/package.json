@@ -1,0 +1,21 @@
+{
+  "name": "arrow-hr-enterprise",
+  "version": "0.1.0",
+  "description": "",
+  "scripts": {
+    "test": "node --test acceptance.test.mjs",
+    "start": "node preview.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "private": true
+}

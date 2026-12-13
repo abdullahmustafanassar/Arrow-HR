@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import {test,before,after} from 'node:test';
+import {createPreview} from './preview-db.mjs';
+import {view,submit,decide,history} from './service.mjs';
+import {start} from './preview.mjs';
+
+const emp={tenant:'atlas',id:'emp'},mgr={tenant:'atlas',id:'mgr'},hr={tenant:'atlas',id:'hr'},gulf={tenant:'atlas',id:'uae'},cedar={tenant:'cedar',id:'hr'};
+const range={kind:'annual',starts:'2027-02-01',ends:'2027-02-04'};
+const approve=version=>({action:'approve',version});
+const is=status=>e=>e.status===status;
+let db;
+before(async()=>{db=await createPreview({large:true});});
+after(async()=>{await db.close();});
+
+test('bounds the directory to 25 rows, can seek the next page, and filters by legal entity',async()=>{
+ const first=await view(db,hr);
+ assert.equal(first.people.length,25);assert.equal(first.entities.length,2);assert.ok(first.next);
+ const next=await view(db,hr,{after:first.next});
+ assert.equal(next.people.length,25);assert.ok(next.people[0].id>first.people[24].id);
+ const subset=await view(db,hr,{entity:'ae',q:'Staff'});
+ assert.ok(subset.people.length);assert.ok(subset.people.every(r=>r.region==='AE'));
+});
+test('requires membership, and scopes employee and direct-manager directory access',async()=>{
+ await assert.rejects(view(db,null),is(401));
+ await assert.rejects(view(db,{tenant:'nope',id:'hr'}),is(403));
+ assert.deepEqual((await view(db,emp)).people.map(p=>p.id),['emp']);
+ assert.deepEqual((await view(db,mgr,{q:'Regional lead'})).people,[]);
+ assert.ok((await view(db,gulf)).people.every(p=>p.region==='AE'));
+ assert.ok((await view(db,cedar)).people.every(p=>p.entity==='Cedar Egypt'));
+});
+test('database RLS blocks unscoped and cross-tenant reads even without application WHERE clauses',async()=>{
+ await db.transaction(async c=>{
+  assert.equal((await c.query('select * from person limit 1')).rows.length,0);
+  await c.query("select set_config('arrow.tenant','cedar',true)");
+  const res=await c.query('select tenant from person');
+  assert.equal(res.rows.length,3);assert.ok(res.rows.every(r=>r.tenant==='cedar'));
+ });
+ await db.transaction(async c=>assert.equal((await c.query('select * from tenant')).rows.length,0));
+ await assert.rejects(db.transaction(async c=>{
+  await c.query("select set_config('arrow.tenant','cedar',true)");
+  await c.query("insert into absence(tenant,id,person,approver,kind,starts,ends) values('atlas','00000000-0000-4000-8000-000000000000','emp','mgr','annual','2027-02-01','2027-02-02')");
+ }),/row-level security/);
+});
+test('enforces data validation and rejects requests without an eligible manager',async()=>{
+ await assert.rejects(submit(db,emp,{...range,starts:'2027-02-30'}),is(400));
+ await assert.rejects(submit(db,emp,{...range,ends:'2028-03-01'}),is(400));
+ await assert.rejects(submit(db,emp,{...range,kind:'overtime'}),is(400));
+ await assert.rejects(submit(db,mgr,range),is(409));
+});
+test('runs two stages in order, rejects self-approval, stale versions, and other tenants',async()=>{
+ const a=await submit(db,emp,range);
+ await assert.rejects(submit(db,emp,range),is(409));
+ await assert.rejects(decide(db,emp,a.id,approve(1)),is(403));
+ await assert.rejects(decide(db,gulf,a.id,approve(1)),is(404));
+ await assert.rejects(decide(db,cedar,a.id,approve(1)),is(404));
+ await assert.rejects(decide(db,hr,a.id,approve(1)),is(403));
+ const outcomes=await Promise.allSettled([decide(db,mgr,a.id,approve(1)),decide(db,mgr,a.id,approve(1))]);
+ assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal(outcomes.find(r=>r.status==='rejected').reason.status,409);
+ await assert.rejects(decide(db,mgr,a.id,approve(2)),is(403));
+ assert.equal((await decide(db,hr,a.id,approve(2))).state,'approved');
+ assert.deepEqual((await history(db,emp,a.id)).map(x=>x.to_state),['manager','hr','approved']);
+ await assert.rejects(history(db,cedar,a.id),is(404));
+});
+test('supports declines, employee withdrawals, and prevents audit edits through the application role',async()=>{
+ const other={...range,starts:'2027-02-15',ends:'2027-02-17'};
+ const a=await submit(db,emp,other);
+ await assert.rejects(decide(db,mgr,a.id,{action:'withdraw',version:1}),is(403));
+ assert.equal((await decide(db,mgr,a.id,{action:'decline',version:1})).state,'declined');
+ const b=await submit(db,emp,other);
+ assert.equal((await decide(db,emp,b.id,{action:'withdraw',version:1})).state,'withdrawn');
+ await assert.rejects(db.transaction(async c=>{
+  await c.query("select set_config('arrow.tenant','atlas',true)");
+  await c.query("delete from audit where tenant='atlas'");
+ }),/permission denied/);
+});
+test('rolls back an inserted request if writing its audit event fails',async()=>{
+ const faultDB={transaction:work=>db.transaction(c=>work({query:(sql,args)=>{
+  if(sql.startsWith('insert into audit')) throw Error('Simulated audit failure');
+  return c.query(sql,args);
+ }}))};
+ const other={...range,starts:'2027-03-01',ends:'2027-03-03'};
+ await assert.rejects(submit(faultDB,emp,other),/Simulated/);
+ assert.ok((await submit(db,emp,other)).id);
+});
+test('entry point uses a loopback-only noindex UI and a guarded API',async()=>{
+ const app=await start();
+ try{
+  const page=await fetch(app.url);assert.equal(page.status,200);assert.match(page.headers.get('x-robots-tag'),/noindex/);
+  assert.equal((await fetch(app.url+'/api/workspace')).status,401);
+  assert.equal((await fetch(app.url+'/api/workspace',{headers:{'x-arrow-demo-role':'emp',origin:'https://example.invalid'}})).status,403);
+  const r=await fetch(app.url+'/api/workspace',{headers:{'x-arrow-demo-role':'emp'}});assert.equal(r.status,200);assert.equal((await r.json()).viewer.name,'Noura Hassan');
+ }finally{await app.close();}
+});
