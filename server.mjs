@@ -1,0 +1,346 @@
+import {createServer} from 'node:http';
+import {DatabaseSync} from 'node:sqlite';
+import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
+import {mkdirSync,readFileSync,statSync} from 'node:fs';
+import {dirname,extname,resolve,join,sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const BASE=dirname(fileURLToPath(import.meta.url)),PUB=join(BASE,'public');
+const DEMO=process.env.ARROW_HR_DEMO==='1',DB=process.env.ARROW_HR_DB||join(BASE,'.data','arrow-hr.sqlite');
+if(DB!==':memory:')mkdirSync(dirname(DB),{recursive:true,mode:0o700});
+const db=new DatabaseSync(DB);
+db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;
+CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT);
+CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT,settings TEXT,trial_ends TEXT,plan TEXT);
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, tenant TEXT REFERENCES workspaces(id),email TEXT UNIQUE,name TEXT,role TEXT CHECK(role IN ('admin','manager','employee')),password TEXT,employee_id TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user TEXT REFERENCES users(id),expires INTEGER);
+CREATE TABLE IF NOT EXISTS records(tenant TEXT REFERENCES workspaces(id),module TEXT,id TEXT,title TEXT,status TEXT,data TEXT,owner TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,module,id));
+CREATE INDEX IF NOT EXISTS records_look ON records(tenant,module,owner);
+CREATE TABLE IF NOT EXISTS audit(tenant TEXT REFERENCES workspaces(id),id TEXT PRIMARY KEY,actor TEXT,module TEXT,action TEXT,target TEXT,at TEXT);
+CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
+CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
+const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
+const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
+const now=()=>new Date().toISOString(),id=randomUUID,random=()=>randomBytes(32).toString('hex'),hash=x=>createHash('sha256').update(x).digest('hex');
+run('INSERT OR IGNORE INTO config VALUES(?,?)','device',random());
+const sign=x=>createHmac('sha256',one('SELECT v FROM config WHERE k=?','device').v).update(x).digest('hex');
+const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const pwd=(p,s=randomBytes(16).toString('hex'))=>s+':'+scryptSync(p,s,64).toString('hex'),dummy=pwd('not-an-account-secret');
+const check=(p,h=dummy)=>equal(pwd(p,h.split(':')[0]),h);
+const cfg={timezone:'Africa/Cairo',currency:'EGP',locale:'en',workweek:[0,1,2,3,4],leaveDays:21,attendanceMode:'flexible',siteName:'Main office',siteLat:30.101,siteLng:31.325,radiusMeters:200,deviceRequired:false};
+const mods=['employees','attendance','leave','payroll','academy','events','lifecycle','projects','skills'];
+const fields={employees:'email department position location employmentType hireDate startDate managerId',academy:'category track trainer duration course due dueDate date capacity progress notes',events:'date time location capacity organizer notes',lifecycle:'employee stage due dueDate owner notes checklist',projects:'owner due dueDate date team progress notes milestone',skills:'employee skill level evidence expiry notes'};
+function fail(message,status=400){throw Object.assign(new Error(message),{status});}
+function txt(v,m=120){if(typeof v!=='string'||!v.trim()||v.trim().length>m||/[\u0000-\u001f\u007f]/u.test(v))fail('Invalid text field.');return v.trim();}
+function num(v,lo,hi){const n=Number(v);if(v===null||v===''||!['number','string'].includes(typeof v)||!Number.isFinite(n)||n<lo||n>hi)fail('Invalid numeric field.');return n;}
+function em(v){const s=txt(v,180).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(s))fail('Invalid email.');return s;}
+function pass(v){if(typeof v!=='string'||v.length<12||v.length>128)fail('Use a password of 12 to 128 characters.');return v;}
+function dt(v){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)fail('Use a valid YYYY-MM-DD date.');return v;}
+function trialEnd(){const t=new Date(),day=t.getUTCDate();t.setUTCDate(1);t.setUTCMonth(t.getUTCMonth()+1);t.setUTCDate(Math.min(day,new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate()));return t.toISOString();}
+function access(u,...roles){if(!roles.includes(u.role))fail('Not permitted for this role.',403);}
+function user(u){return u?{id:u.id,email:u.email,name:u.name,role:u.role}:null;}
+function org(w,u){if(!w)return null;const s=JSON.parse(w.settings);if(u.role!=='admin'){delete s.siteLat;delete s.siteLng;}return {id:w.id,name:w.name,settings:s,trialEnds:w.trial_ends,trialActive:Date.parse(w.trial_ends)>Date.now(),plan:w.plan,demo:w.plan==='demo'};}
+function add(t,m,own,title,status,data,x=id()){const at=now();run('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)',t,m,x,title,status,JSON.stringify(data),own,at,at);return x;}
+function change(u,r,status,data=JSON.parse(r.data),title=r.title){run('UPDATE records SET title=?,status=?,data=?,updated=? WHERE tenant=? AND module=? AND id=?',title,status,JSON.stringify(data),now(),u.tenant,r.module,r.id);return r.id;}
+function find(u,m,v){const r=one('SELECT * FROM records WHERE tenant=? AND module=? AND id=? AND status!=?',u.tenant,m,txt(v,64),'archived');if(!r)fail('Record not found.',404);return r;}
+function team(u,employeeId){if(u.role==='admin')return true;if(u.role!=='manager'||!employeeId)return false;const r=one("SELECT data FROM records WHERE tenant=? AND module='employees' AND id=? AND status!='archived'",u.tenant,employeeId);return !!r&&JSON.parse(r.data).managerId===u.id;}
+function teamUser(u,owner){return u.role==='admin'||team(u,one('SELECT employee_id FROM users WHERE tenant=? AND id=?',u.tenant,owner||'')?.employee_id);}
+function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
+function state(u,w){
+ const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
+ for(const r of all('SELECT * FROM records WHERE tenant=? AND status!=? ORDER BY updated DESC LIMIT 4000',u.tenant,'archived')){
+  if(!Object.hasOwn(records,r.module))continue;
+  if(u.role!=='admin'){
+   if(r.module==='payroll')continue;
+   if(r.module==='employees'&&r.id!==u.employee_id&&!team(u,r.id))continue;
+   if(['attendance','leave','lifecycle','skills'].includes(r.module)&&r.owner!==u.id&&!teamUser(u,r.owner))continue;
+  }
+  records[r.module].push(map(r));
+ }
+ records.vacations=records.leave.filter(r=>r.status==='approved');records.salary=records.payroll;
+ const ds=u.role==='admin'?all('SELECT * FROM devices WHERE tenant=? ORDER BY updated DESC LIMIT 500',u.tenant):all('SELECT * FROM devices WHERE tenant=? AND owner=? ORDER BY updated DESC LIMIT 100',u.tenant,u.id);
+ records.devices=ds.map(r=>({id:r.id,title:r.label,status:r.status,data:{owner:r.owner},createdAt:r.created,updatedAt:r.updated}));
+ if(u.role==='admin')records.audit=all('SELECT * FROM audit WHERE tenant=? ORDER BY at DESC LIMIT 150',u.tenant).map(r=>({id:r.id,title:r.action,status:r.module,data:{actor:r.actor,target:r.target},createdAt:r.at,updatedAt:r.at}));
+ const workspace=org(w,u);return {user:user(u),workspace,records,settings:workspace.settings};
+}
+function rate(req,kind,max){const k=hash(kind+':'+req.socket.remoteAddress),t=Date.now();const r=one('INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET hits=CASE WHEN until<=? THEN 1 ELSE hits+1 END,until=CASE WHEN until<=? THEN excluded.until ELSE until END RETURNING hits',k,1,t+900000,t,t);if(r.hits>max)fail('Too many attempts. Try again later.',429);}
+function jar(req){return Object.fromEntries(String(req.headers.cookie||'').split(';').map(x=>x.trim().split('=',2)).filter(x=>x.length===2));}
+function cookie(req,res,k,v,age){
+ const prior=res.getHeader('Set-Cookie')||[],secure=req.socket.encrypted||String(process.env.ARROW_HR_ORIGIN||'').startsWith('https:');
+ res.setHeader('Set-Cookie',[...prior,`${k}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure?'; Secure':''}`]);
+}
+function session(req,res,u){const s=random();run('DELETE FROM sessions WHERE expires<=? OR token=?',Date.now(),hash(jar(req).arrow_hr||''));run('INSERT INTO sessions VALUES(?,?,?)',hash(s),u.id,Date.now()+8*3600000);cookie(req,res,'arrow_hr',s,8*3600);}
+function localDemo(req){
+ const host=new URL(expectedOrigin(req)).hostname;
+ return DEMO&&['localhost','127.0.0.1','[::1]'].includes(host);
+}
+function getSession(req){
+ const s=jar(req).arrow_hr;if(!/^[a-f0-9]{64}$/.test(s||''))return [null,null];
+ const u=one('SELECT u.* FROM users u JOIN sessions s ON s.user=u.id WHERE s.token=? AND s.expires>?',hash(s),Date.now());
+ if(!u)return [null,null];
+ const w=one('SELECT * FROM workspaces WHERE id=?',u.tenant);
+ return w&&(!localDemo(req)&&w.plan==='demo')?[null,null]:[u,w];
+}
+function browser(req){const [x,s]=String(jar(req).arrow_device||'').split('.');return /^[a-f0-9]{64}$/.test(x)&&equal(s,sign(x))?x:null;}
+function validSettings(old,d){
+ const s={...old};
+ if(d.timezone!==undefined){s.timezone=txt(d.timezone,80);try{new Intl.DateTimeFormat('en',{timeZone:s.timezone}).format();}catch{fail('Use a valid time zone.');}}
+ if(d.currency!==undefined){s.currency=txt(d.currency,3).toUpperCase();if(!Intl.supportedValuesOf('currency').includes(s.currency))fail('Use a valid currency.');}
+ if(d.locale!==undefined){if(!['en','ar'].includes(d.locale))fail('Unsupported language.');s.locale=d.locale;}
+ if(d.workweek!==undefined){const w=typeof d.workweek==='string'?d.workweek.split(',').map(x=>x.trim()):d.workweek;if(!Array.isArray(w)||!w.length||w.length>7)fail('Select valid working days.');s.workweek=[...new Set(w.map(x=>num(x,0,6)))].sort();if(s.workweek.some(x=>!Number.isInteger(x)))fail('Invalid weekday.');}
+ if(d.leaveDays!==undefined)s.leaveDays=Math.floor(num(d.leaveDays,0,365));
+ if(d.attendanceMode!==undefined){if(!['flexible','onsite'].includes(d.attendanceMode))fail('Unsupported attendance policy.');s.attendanceMode=d.attendanceMode;}
+ for(const [k,low,high] of [['siteLat',-90,90],['siteLng',-180,180],['radiusMeters',30,20000]])if(d[k]!==undefined)s[k]=num(d[k],low,high);
+ if(d.siteName!==undefined)s.siteName=txt(d.siteName);
+ if(d.deviceRequired!==undefined){if(typeof d.deviceRequired!=='boolean')fail('Invalid device policy.');s.deviceRequired=d.deviceRequired;}
+ return s;
+}
+function localDay(tz){const p=Object.fromEntries(new Intl.DateTimeFormat('en',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts().map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;}
+function distance(la,lo,a,b){const r=x=>x*Math.PI/180,n=Math.sin(r(a-la)/2)**2+Math.cos(r(la))*Math.cos(r(a))*Math.sin(r(b-lo)/2)**2;return 12742000*Math.asin(Math.sqrt(Math.min(n,1)));}
+function attendance(req,res,u,a,d,s){
+ const device=browser(req);
+ if(a==='enroll'){
+  const raw=device||random(),digest=hash(raw),r=one('SELECT * FROM devices WHERE tenant=? AND owner=? AND digest=?',u.tenant,u.id,digest);
+  if(r?.status==='revoked')fail('This browser was revoked.',403);
+  let x=r?.id??id();if(!r)run('INSERT INTO devices VALUES(?,?,?,?,?,?,?,?)',u.tenant,x,u.id,digest,txt(d.label||'Current browser',90),'pending',now(),now());
+  cookie(req,res,'arrow_device',raw+'.'+sign(raw),90*86400);return x;
+ }
+ if(a==='approve-device'||a==='revoke-device'){
+  access(u,'admin');const x=txt(d.id,64),r=one('SELECT * FROM devices WHERE tenant=? AND id=?',u.tenant,x);
+  if(!r)fail('Device not found.',404);
+  if(a==='approve-device'&&r.status!=='pending')fail('Only pending devices can be approved.',409);
+  run('UPDATE devices SET status=?,updated=? WHERE tenant=? AND id=?',a==='approve-device'?'approved':'revoked',now(),u.tenant,x);return x;
+ }
+ if(a==='exception')return add(u.tenant,'attendance',u.id,u.name,'exception-requested',{date:dt(d.date||localDay(s.timezone)),reason:txt(d.reason||d.notes,400)});
+ if(a==='resolve-exception'){
+  access(u,'admin','manager');const r=find(u,'attendance',d.id);
+  if(!teamUser(u,r.owner))fail('This employee is outside your scope.',403);
+  if(r.status!=='exception-requested')fail('Only pending exceptions can be reviewed.',409);
+  return change(u,r,d.approved===true?'exception-approved':'exception-rejected');
+ }
+ if(!['check-in','check-out'].includes(a))fail('Unsupported attendance action.');
+ const current=device&&one('SELECT status FROM devices WHERE tenant=? AND owner=? AND digest=?',u.tenant,u.id,hash(device));
+ if(s.deviceRequired&&current?.status!=='approved')fail('An HR-approved browser is required.',403);
+ if(s.attendanceMode==='onsite'){
+  const la=d.lat??d.latitude,lo=d.lng??d.longitude,accuracy=d.accuracy;
+  if(la==null||lo==null||accuracy==null)fail('Location is required at the moment of this punch.',422);
+  const error=num(accuracy,0,50000);
+  if(error>Math.min(s.radiusMeters,100)||distance(num(la,-90,90),num(lo,-180,180),s.siteLat,s.siteLng)+error>s.radiusMeters)fail('Location could not be verified within the site boundary. Request an exception.',422);
+ }
+ const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
+ const at=now(),verification=s.attendanceMode==='onsite'?'site-verified':'flexible';
+ if(a==='check-in'){
+  if(open)fail('Already checked in.',409);
+  return add(u.tenant,'attendance',u.id,u.name,'checked-in',{date:localDay(s.timezone),checkIn:at,checkOut:null,workedMinutes:null,verification,browserApproved:current?.status==='approved'});
+ }
+ if(!open)fail('No open check-in.',409);
+ const old=JSON.parse(open.data);
+ return change(u,open,'complete',{...old,checkOut:at,workedMinutes:Math.floor((Date.parse(at)-Date.parse(old.checkIn))/60000),checkoutVerification:verification});
+}
+function leave(u,a,d,s){
+ if(['request','create'].includes(a)){
+  const start=dt(d.start),end=dt(d.end),type=txt(d.type||'Annual leave',70);
+  if(end<start||Date.parse(end)-Date.parse(start)>366*86400000)fail('Select a valid leave range.');
+  let days=0;for(let day=new Date(start);day<=new Date(end);day.setUTCDate(day.getUTCDate()+1))if(s.workweek.includes(day.getUTCDay()))days++;
+  if(!days)fail('The range has no configured work days.');
+  const match=one("SELECT id FROM records WHERE tenant=? AND module='leave' AND owner=? AND status IN ('pending','approved') AND json_extract(data,'$.start')<=? AND json_extract(data,'$.end')>=?",u.tenant,u.id,end,start);
+  if(match)fail('An existing request overlaps these dates.',409);
+  return add(u.tenant,'leave',u.id,txt(d.title||type),'pending',{employee:u.name,start,end,type,days});
+ }
+ const r=find(u,'leave',d.id);if(r.status!=='pending')fail('Only pending requests can be changed.',409);
+ if(a==='cancel'){if(r.owner!==u.id)fail('Only the requester can cancel this request.',403);return change(u,r,'cancelled');}
+ if(!['approve','reject'].includes(a))fail('Unsupported leave action.');
+ access(u,'admin','manager');if(r.owner===u.id||!teamUser(u,r.owner))fail('A separate authorized approver is required.',403);
+ const x=JSON.parse(r.data);
+ if(a==='approve'&&x.type.toLowerCase().includes('annual')){
+  const year=x.start.slice(0,4);
+  const used=one("SELECT coalesce(sum(json_extract(data,'$.days')),0) AS n FROM records WHERE tenant=? AND module='leave' AND owner=? AND status='approved' AND substr(json_extract(data,'$.start'),1,4)=? AND lower(json_extract(data,'$.type')) LIKE '%annual%'",u.tenant,r.owner,year).n;
+  if(used+x.days>s.leaveDays)fail('The request exceeds the configured annual allowance.',409);
+ }
+ return change(u,r,a==='approve'?'approved':'rejected');
+}
+function payroll(u,a,d,s){
+ access(u,'admin');if(['calculate','create'].includes(a)){
+  const currency=txt(d.currency||s.currency,3).toUpperCase(),period=txt(d.period||localDay(s.timezone).slice(0,7),7);
+  if(!Intl.supportedValuesOf('currency').includes(currency)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))fail('Check currency and period.');
+  const decimal=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits,m=10**decimal;
+  const baseMinor=Math.round(num(d.base,0,1e8)*m),allowanceMinor=Math.round(num(d.allowances??0,0,1e8)*m),deductionMinor=Math.round(num(d.deductions??0,0,1e8)*m),netMinor=baseMinor+allowanceMinor-deductionMinor;
+  if(netMinor<0)fail('Deductions exceed earnings.');
+  const employeeId=d.employeeId?find(u,'employees',d.employeeId).id:null;
+  return add(u.tenant,'payroll',u.id,txt(d.title||'Payroll estimate'),'draft',{base:baseMinor/m,allowances:allowanceMinor/m,deductions:deductionMinor/m,net:netMinor/m,baseMinor,allowanceMinor,deductionMinor,netMinor,currency,period,employeeId,estimateOnly:true});
+ }
+ const r=find(u,'payroll',d.id);
+ if(a==='approve'&&r.status==='draft')return change(u,r,'approved');
+ if(a==='lock'&&r.status==='approved')return change(u,r,'locked');
+ fail('Only draft estimates can be approved and approved estimates locked.',409);
+}
+function edit(u,m,a,d){
+ access(u,'admin');
+ const f=Object.create(null);
+ for(const k of fields[m].split(' ')){
+  if(!Object.hasOwn(d,k))continue;
+  const v=d[k];
+  if(v===null||v==='')f[k]='';
+  else if(k==='email')f[k]=em(v);
+  else if(["hireDate","startDate","date","due","dueDate","expiry"].includes(k))f[k]=dt(v);
+  else if(['capacity','progress'].includes(k))f[k]=num(v,0,k==='capacity'?100000:100);
+  else if(k==='checklist'&&Array.isArray(v))f[k]=v.slice(0,30).map(x=>txt(x,120));
+  else f[k]=txt(v,k==='notes'?600:120);
+ }
+ const status=(x,otherwise)=>x===undefined||x===''?otherwise:txt(x,32);
+ if(d.status==='archived')fail('Use the archive action.');
+ if(a==='create'){
+  const owner=(m==='skills'||m==='lifecycle')&&d.ownerId?one('SELECT id FROM users WHERE tenant=? AND id=?',u.tenant,txt(d.ownerId,64))?.id??null:null;
+  return add(u.tenant,m,owner,txt(d.title),status(d.status,m==='employees'?'active':'planned'),f);
+ }
+ const r=find(u,m,d.id);
+ if(a==='archive'){
+  if(m==='employees'&&one('SELECT id FROM users WHERE tenant=? AND employee_id=?',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
+  return change(u,r,'archived');
+ }
+ if(a==='update')return change(u,r,status(d.status,r.status),{...JSON.parse(r.data),...f},d.title===undefined?r.title:txt(d.title));
+ if(a==='invite'&&m==='employees'){
+  const address=em(d.email),role=d.role||'employee';
+  if(!['manager','employee'].includes(role))fail('Only employee or manager roles may be issued.');
+  if(one('SELECT id FROM users WHERE email=? OR (tenant=? AND employee_id=?)',address,u.tenant,r.id))fail('This employee or email already has an account.',409);
+  run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',id(),u.tenant,address,r.title,role,pwd(pass(d.password)),r.id);return r.id;
+ }
+ fail('Unsupported record action.');
+}
+function action(req,res,u,w,m,a,d){
+ if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
+ const s=JSON.parse(w.settings);let x;
+ if(m==='settings'){
+  access(u,'admin');if(a!=='update')fail('Unsupported settings action.');
+  run('UPDATE workspaces SET settings=? WHERE id=?',JSON.stringify(validSettings(s,d)),u.tenant);x=u.tenant;
+ }else if(['attendance','devices','reports'].includes(m)){m='attendance';x=attendance(req,res,u,a,d,s);}
+ else if(['leave','vacations'].includes(m)){m='leave';x=leave(u,a,d,s);}
+ else if(['payroll','salary'].includes(m)){m='payroll';x=payroll(u,a,d,s);}
+ else if(Object.hasOwn(fields,m))x=edit(u,m,a,d);
+ else fail('Unknown module.',404);
+ run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,m,a,x,now());
+}
+function seed(){
+ if(!DEMO||one('SELECT id FROM workspaces WHERE id=?','demo'))return;
+ tx(()=>{
+  run('INSERT INTO workspaces VALUES(?,?,?,?,?)','demo','Northstar Studio (fictional)',JSON.stringify(cfg),'2099-01-01T00:00:00Z','demo');
+  const t='demo',admin='demo-admin',manager='demo-manager',employee='demo-employee',example='ArrowHR-Demo!2026';
+  run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',admin,t,'demo@arrowhr.example','Lina Morgan','admin',pwd(example),'E001');
+  run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',manager,t,'manager@arrowhr.example','Omar Haddad','manager',pwd(example),'E002');
+  run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',employee,t,'employee@arrowhr.example','Maya Faris','employee',pwd(example),'E003');
+  const names=[['Lina Morgan','People','People Operations Lead'],['Omar Haddad','Operations','Operations Manager'],['Maya Faris','Design','Product Designer'],['Noah Patel','Engineering','Platform Engineer'],['Sara Amin','Finance','Finance Partner'],['Alex Chen','Customer Success','Client Services Lead']];
+  names.forEach(([name,department,position],i)=>add(t,'employees',i<3?[admin,manager,employee][i]:null,name,'active',{department,position,location:i%2?'Hybrid':'Cairo',employmentType:'Full time',hireDate:'2026-10-01',startDate:'2026-10-01',managerId:i===2?manager:'',email:name.toLowerCase().replace(' ','.')+'@example.test'},'E00'+(i+1)));
+  const day=(ahead)=>{const d=new Date();d.setUTCDate(d.getUTCDate()+ahead);return d.toISOString().slice(0,10);};
+  for(let i=0;i<5;i++)add(t,'attendance',i%2?manager:employee,i%2?'Omar Haddad':'Maya Faris','complete',{date:day(-i),checkIn:day(-i)+'T07:03:00Z',checkOut:day(-i)+'T15:03:00Z',workedMinutes:480-i*12,verification:i%2?'site-verified':'flexible'});
+  add(t,'leave',employee,'Year-end break','pending',{employee:'Maya Faris',start:day(8),end:day(10),type:'Annual leave',days:3});
+  add(t,'leave',employee,'Winter holiday','approved',{employee:'Maya Faris',start:day(15),end:day(16),type:'Annual leave',days:2});
+  add(t,'leave',manager,'Personal appointment','rejected',{employee:'Omar Haddad',start:day(6),end:day(6),type:'Personal leave',days:1});
+  add(t,'payroll',admin,'Operations monthly estimate','draft',{period:day(0).slice(0,7),base:42000,allowances:2700,deductions:1100,net:43600,currency:'EGP',estimateOnly:true});
+  add(t,'payroll',admin,'Design monthly estimate','approved',{period:day(0).slice(0,7),base:38000,allowances:2100,deductions:550,net:39550,currency:'EGP',estimateOnly:true});
+  for(const [m,title,status,data] of [
+   ['academy','Data privacy essentials','active',{track:'Compliance',category:'Compliance',duration:'45 minutes',trainer:'People Operations',progress:65}],
+   ['academy','Manager foundations','planned',{track:'Leadership',category:'Leadership',duration:'2 hours',progress:20}],
+   ['academy','Accessible design workshop','complete',{track:'Design',category:'Design',duration:'90 minutes',progress:100}],
+   ['events','Quarterly all-hands','scheduled',{date:day(9),location:'Cairo HQ',capacity:120,organizer:'Leadership'}],
+   ['events','Hiring panel workshop','scheduled',{date:day(14),location:'Remote',capacity:24,organizer:'People Operations'}],
+   ['lifecycle','Maya’s 30-day check-in','in progress',{employee:'Maya Faris',stage:'Onboarding',due:day(5),dueDate:day(5),owner:'Lina Morgan',checklist:['Manager introduction','Laptop setup','30-day review']}],
+   ['lifecycle','Access review','planned',{employee:'Omar Haddad',stage:'Role change',due:day(12),dueDate:day(12),owner:'People Operations'}],
+   ['projects','People analytics rollout','in progress',{owner:'Lina Morgan',due:day(19),dueDate:day(19),team:'People',progress:65,milestone:'Validate baseline'}],
+   ['projects','Hiring plan refresh','planned',{owner:'Omar Haddad',due:day(23),dueDate:day(23),team:'Operations',progress:20}],
+   ['skills','Stakeholder facilitation','verified',{employee:'Maya Faris',skill:'Stakeholder facilitation',level:'Advanced',evidence:'Workshop assessment'}],
+   ['skills','Payroll reconciliation','active',{employee:'Omar Haddad',skill:'Payroll reconciliation',level:'Intermediate',evidence:'Training completion'}]
+  ])add(t,m,['lifecycle','skills'].includes(m)?(data.employee==='Omar Haddad'?manager:employee):null,title,status,data);
+  run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',t,id(),admin,'workspace','demo-seeded',null,now());
+ });
+}
+seed();
+function json(res,status,x){
+ res.setHeader('Content-Type','application/json; charset=utf-8');
+ res.setHeader('Cache-Control','no-store');
+ res.setHeader('X-Robots-Tag','noindex, nofollow');
+ res.writeHead(status);return res.end(JSON.stringify(x));
+}
+async function body(req){
+ if(!/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type']||'')))fail('Use application/json.',415);
+ let chunks=[],length=0;
+ for await(const part of req){length+=part.length;if(length>24000)fail('Request is too large.',413);chunks.push(part);}
+ try{const x=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(x&&typeof x==='object'&&!Array.isArray(x))return x;}catch{}
+ fail('Expected a JSON object.');
+}
+function expectedOrigin(req){
+ if(process.env.ARROW_HR_ORIGIN)return new URL(process.env.ARROW_HR_ORIGIN).origin;
+ if(!req.headers.host||!/^([\w.-]+|\[[\da-f:]+\])(?::\d+)?$/i.test(req.headers.host))fail('Invalid Host.',400);
+ return (req.socket.encrypted?'https://':'http://')+req.headers.host;
+}
+async function api(req,res,path){
+ const [u,w]=getSession(req);
+ if(req.method==='GET'){
+  if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req)});
+  if(path==='/api/state'){if(!u)fail('Sign in to continue.',401);return json(res,200,state(u,w));}
+  return json(res,404,{error:'Not found.'});
+ }
+ if(req.method!=='POST')fail('Method not allowed.',405);
+ if(req.headers.origin!==expectedOrigin(req))fail('Only same-origin requests are accepted.',403);
+ const d=await body(req);
+ if(path==='/api/login'){
+  rate(req,'login',30);const address=em(d.email),secret=d.password;
+  if(typeof secret!=='string'||secret.length>128)fail('Invalid email or password.',401);
+  const account=one('SELECT * FROM users WHERE email=?',address);
+  const ok=check(secret,account?.password);
+  const ws=account&&one('SELECT * FROM workspaces WHERE id=?',account.tenant);
+  if(!ok||!account||!ws||(!localDemo(req)&&ws.plan==='demo'))fail('Invalid email or password.',401);
+  tx(()=>session(req,res,account));return json(res,200,state(account,ws));
+ }
+ if(path==='/api/logout'){
+  run('DELETE FROM sessions WHERE token=?',hash(jar(req).arrow_hr||''));
+  cookie(req,res,'arrow_hr','',0);return json(res,200,{ok:true});
+ }
+ if(path==='/api/trial'){
+  if(!localDemo(req)&&!(process.env.ARROW_HR_ENABLE_TRIAL==='1'&&String(process.env.ARROW_HR_ORIGIN||'').startsWith('https://')))fail('Self-serve signup is not available on this deployment.',403);
+  rate(req,'trial',8);
+  const name=txt(d.name),company=txt(d.company),email=em(d.email),pw=pass(d.password);
+  if(one('SELECT id FROM users WHERE email=?',email))fail('This email already has an account.',409);
+  const t=id(),x=id(),employee=id(),secret=pwd(pw);
+  tx(()=>{
+   run('INSERT INTO workspaces VALUES(?,?,?,?,?)',t,company,JSON.stringify(cfg),trialEnd(),'trial');
+   run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',x,t,email,name,'admin',secret,employee);
+   add(t,'employees',x,name,'active',{email,position:'Workspace administrator'},employee);
+   session(req,res,{id:x});
+  });
+  return json(res,201,state(one('SELECT * FROM users WHERE id=?',x),one('SELECT * FROM workspaces WHERE id=?',t)));
+ }
+ if(path==='/api/action'){
+  if(!u)fail('Sign in to continue.',401);
+  const m=txt(d.module,40),a=txt(d.action,40),data=d.data||{};
+  if(Array.isArray(data)||typeof data!=='object')fail('Expected an action data object.');
+  tx(()=>action(req,res,u,w,m,a,data));
+  return json(res,200,state(u,one('SELECT * FROM workspaces WHERE id=?',u.tenant)));
+ }
+ return json(res,404,{error:'Not found.'});
+}
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpeg':'image/jpeg','.jpg':'image/jpeg','.woff2':'font/woff2','.ttf':'font/ttf','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.xml':'application/xml'};
+export const server=createServer(async(req,res)=>{
+ res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');
+ res.setHeader('Permissions-Policy','geolocation=(self),camera=(),microphone=()');
+ res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
+ try{
+  const url=new URL(req.url,expectedOrigin(req)),path=decodeURIComponent(url.pathname);
+  if(path.startsWith('/api/'))return await api(req,res,path);
+  if(!['GET','HEAD'].includes(req.method))fail('Method not allowed.',405);
+  if(path==='/portal'||path==='/portal/ar'||path==='/ar'){res.writeHead(308,{Location:path+'/'+url.search});return res.end();}
+  const portal=path.startsWith('/portal/');
+  if(portal)res.setHeader('X-Robots-Tag','noindex, nofollow');
+  const rel=portal?'portal.html':path==='/'?'index.html':path==='/ar/'?'ar.html':path.replace(/^\/+/,''),file=resolve(PUB,rel);
+  if(!file.startsWith(PUB+sep)||!mime[extname(file)]||rel.split('/').some(x=>x.startsWith('.')))fail('Not found.',404);
+  let actual=file;
+  if(path==='/ar/'&&!statSync(file,{throwIfNoEntry:false})?.isFile())actual=join(PUB,'index.html');
+  if(!statSync(actual,{throwIfNoEntry:false})?.isFile())fail('Not found.',404);
+  const content=readFileSync(actual);
+  res.writeHead(200,{'Content-Type':mime[extname(actual)],'Cache-Control':portal?'no-store':'no-cache','Content-Length':content.length});
+  return res.end(req.method==='HEAD'?undefined:content);
+ }catch(e){
+  if(!e.status)console.error(e.code||e.name,e.message);
+  if(res.headersSent)return res.end();
+  return json(res,e.status||500,{error:e.status?e.message:'Unable to process the request.'});
+ }
+});
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))server.listen(Number(process.env.PORT||3000),process.env.ARROW_HR_BIND||'127.0.0.1',()=>console.log('Arrow HR pilot listening on '+server.address().port));

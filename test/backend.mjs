@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+process.env.ARROW_HR_DB=':memory:';
+process.env.ARROW_HR_DEMO='1';
+const {server}=await import('../server.mjs');
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port;
+const client=(origin=base)=>{
+ const cookies={};
+ return async (path,d)=>{
+  const headers={'Cookie':Object.entries(cookies).map(x=>x.join('=')).join('; ')};
+  if(d!==undefined)Object.assign(headers,{'Content-Type':'application/json',Origin:origin});
+  const r=await fetch(base+path,{headers,method:d===undefined?'GET':'POST',body:d===undefined?undefined:JSON.stringify(d)});
+  for(const x of r.headers.getSetCookie()){const [k,v]=x.split(';')[0].split('=');if(v)cookies[k]=v;else delete cookies[k];}
+  return {status:r.status,data:await r.json()};
+ };
+};
+const admin=client(),emp=client(),man=client(),jan=client(),external=client('https://cross-origin.example');
+const action=(c,module,a,data={})=>c('/api/action',{module,action:a,data});
+const login=(c,email)=>c('/api/login',{email,password:'ArrowHR-Demo!2026'});
+try{
+ assert.equal((await admin('/api/session')).data.demo,true);
+ assert.equal((await admin('/api/state')).status,401);
+ assert.equal((await login(external,'demo@arrowhr.example')).status,403);
+ assert.equal((await login(admin,'demo@arrowhr.example')).status,200);
+ assert.equal((await login(man,'manager@arrowhr.example')).status,200);
+ assert.equal((await login(emp,'employee@arrowhr.example')).status,200);
+ const a=await admin('/api/state'),b=await emp('/api/state'),m=await man('/api/state');
+ assert.equal(a.data.records.employees.length,6);assert.equal(b.data.records.employees.length,1);assert.equal(m.data.records.employees.length,2);
+ assert.equal(b.data.records.payroll.length,0);assert.equal(b.data.workspace.settings.siteLat,undefined);
+ assert.equal((await action(emp,'settings','update',{deviceRequired:true})).status,403);
+ assert.equal((await action(admin,'settings','update',{deviceRequired:true,attendanceMode:'onsite',siteLat:30.101,siteLng:31.325,radiusMeters:200})).status,200);
+ assert.equal((await action(emp,'attendance','check-in')).status,403);
+ assert.equal((await action(emp,'attendance','enroll',{label:'Test browser'})).status,200);
+ const device=(await admin('/api/state')).data.records.devices[0];
+ assert.equal(device.status,'pending');
+ assert.equal((await action(admin,'attendance','approve-device',{id:device.id})).status,200);
+ assert.equal((await action(emp,'attendance','check-in',{lat:29,lng:31,accuracy:5})).status,422);
+ assert.equal((await action(emp,'attendance','check-in',{lat:30.101,lng:31.325,accuracy:5})).status,200);
+ assert.equal((await action(emp,'attendance','check-in',{lat:30.101,lng:31.325,accuracy:5})).status,409);
+ assert.equal((await action(emp,'attendance','check-out',{lat:30.101,lng:31.325,accuracy:5})).status,200);
+ const punch=(await emp('/api/state')).data.records.attendance.find(r=>r.data.checkoutVerification);
+ assert.equal(punch.status,'complete');assert.ok(!('lat' in punch.data));assert.ok(!('lng' in punch.data));
+ assert.equal((await action(admin,'attendance','revoke-device',{id:device.id})).status,200);
+ assert.equal((await action(emp,'attendance','check-in',{lat:30.101,lng:31.325,accuracy:5})).status,403);
+ const month='2030-04';
+ let leave=(await action(emp,'leave','request',{title:'Test leave',start:month+'-07',end:month+'-09',days:999})).data.records.leave.find(r=>r.title==='Test leave');
+ assert.equal(leave.data.days,3);
+ assert.equal((await action(emp,'leave','approve',{id:leave.id})).status,403);
+ const decision=await action(man,'leave','approve',{id:leave.id});
+ assert.equal(decision.status,200);assert.ok(decision.data.records.vacations.some(r=>r.id===leave.id));
+ let payroll=await action(admin,'salary','calculate',{title:'Reconciliation fixture',base:100.50,allowances:5.10,deductions:6.15,currency:'USD',period:month});
+ assert.equal(payroll.status,200);
+ const p=payroll.data.records.payroll.find(r=>r.title==='Reconciliation fixture');
+ assert.equal(p.data.netMinor,9945);assert.equal(p.data.estimateOnly,true);
+ assert.equal((await action(admin,'salary','lock',{id:p.id})).status,409);
+ assert.equal((await action(admin,'salary','approve',{id:p.id})).status,200);
+ assert.equal((await action(admin,'salary','lock',{id:p.id})).status,200);
+ const trial=await jan('/api/trial',{name:'Sample Admin',company:'Another Tenant',email:'isolated@example.test',password:'unique-trial-secret'});
+ assert.equal(trial.status,201);assert.equal(trial.data.records.employees.length,1);assert.equal(trial.data.records.payroll.length,0);
+ assert.equal((await action(jan,'employees','update',{id:'E003',title:'Cross tenant attempt'})).status,404);
+ assert.equal((await action(jan,'attendance','revoke-device',{id:device.id})).status,404);
+ assert.equal((await jan('/api/logout',{})).status,200);assert.equal((await jan('/api/state')).status,401);
+ console.log('Backend: auth, origin, tenant and role boundaries, leave approvals, device/geolocation punch, draft payroll, and logout all verified.');
+} finally {server.close();}
