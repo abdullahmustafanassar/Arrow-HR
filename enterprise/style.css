@@ -6,3 +6,6 @@ header{display:flex;align-items:center;justify-content:space-between;gap:15px;pa
 @media(max-width:500px){header{align-items:start;flex-direction:column}.metrics{gap:6px}.metric{padding:10px}.metric strong{font-size:1.3rem}.metric small{font-size:.74rem}td,th{padding:.6rem}}
 
 [hidden]{display:none!important}
+main,.shell,.panel,.table,.sidebar{min-width:0}
+@media(max-width:850px){body{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:500px){header .controls,header .controls label,header select{max-width:100%;min-width:0}}
