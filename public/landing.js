@@ -72,7 +72,7 @@ if (demoForm) {
   if (localZone) timezone.value = localZone;
   let step = 0;
   let sent = false;
-  const keys = ['name','email','company','headcount','country','companyWebsite','phone','preferredDate','preferredTime','timezone'];
+  const keys = ['email','firstName','lastName','company','headcount','country','companyWebsite','phone','preferredDate','preferredTime','timezone'];
   const get = key => demoForm.elements.namedItem(key);
   const values = () => Object.fromEntries(keys.map(key=>[key,get(key).value.trim()]).filter(([key,value])=>value || !['phone','companyWebsite'].includes(key)));
   function render(moveFocus) {
@@ -105,7 +105,9 @@ if (demoForm) {
     submit.disabled=previous.disabled=true;
     feedback.textContent=message('Sending your request…','جارٍ إرسال طلبك…');
     try {
-      const response=await fetch('/api/demo-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values(),locale:isArabic?'ar':'en'})});
+      const {firstName,lastName,...details}=values();
+      if(!firstName||!lastName)throw new Error('INVALID');
+      const response=await fetch('/api/demo-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...details,name:firstName+' '+lastName,consent:get('consent').checked,locale:isArabic?'ar':'en'})});
       const result=await response.json().catch(()=>null);
       if(!response.ok) throw new Error(result?.code??String(response.status));
       if(typeof result?.id!=='string'||!result.id.trim())throw new Error('RECEIPT_MISSING');

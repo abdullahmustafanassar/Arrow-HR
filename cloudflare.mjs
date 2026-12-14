@@ -3,6 +3,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import {createCore} from './core.mjs';
 import {makeDemoIntake} from './demo-intake.mjs';
+import {resendDemoMailer} from './demo-mail.mjs';
 
 const security={
  'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY',
@@ -47,20 +48,33 @@ export class HrPilotStore extends DurableObject {
  }
  getDemo(){
   if(!this.demo)this.demo=makeDemoIntake({db:this.db,transaction:f=>this.storage.transactionSync(f),
+   mailer:resendDemoMailer(this.env.HR_DEMO_RESEND_KEY),requireMail:true,
    token:this.env.HR_DEMO_REVIEW_TOKEN,origin:this.env.HR_DEMO_ORIGIN||'https://hr.arrowsolutions-eg.com',
    schedule:async time=>{const current=await this.storage.getAlarm();if(current===null||current>time)await this.storage.setAlarm(time);}});
   return this.demo;
  }
- async alarm(){
+ async alarm(){await this.flushDemo();}
+ async flushDemo(){
   const demo=this.getDemo();
   demo.prune();
+  const due=await demo.deliver();
   const row=this.db.prepare('SELECT MIN(created) AS oldest FROM demo_request').get();
-  if(row?.oldest!=null)await this.storage.setAlarm(row.oldest+90*24*60*60*1000);
+  const next=Math.min(due??Infinity,row?.oldest==null?Infinity:row.oldest+90*24*60*60*1000);
+  if(Number.isFinite(next)){
+   const current=await this.storage.getAlarm();
+   const time=Math.max(Date.now()+1000,next);
+   if(current===null||current>time)await this.storage.setAlarm(time);
+  }
  }
  async fetch(request){
   const url=new URL(request.url);
-  if(url.pathname==='/api/demo-request'||url.pathname.startsWith('/api/demo-requests'))
-   return this.getDemo().fetch(request);
+  if(url.pathname==='/api/demo-request'||url.pathname.startsWith('/api/demo-requests')){
+   const result=await this.getDemo().fetch(request);
+   if(url.pathname==='/api/demo-request'&&request.method==='POST'&&[200,201].includes(result.status)){
+    this.ctx.waitUntil(this.flushDemo().catch(()=>{}));
+   }
+   return result;
+  }
   const headers=Object.fromEntries(request.headers);
   headers.host=url.host;
   const req={method:request.method,url:url.pathname+url.search,headers,socket:{encrypted:url.protocol==='https:',remoteAddress:request.headers.get('CF-Connecting-IP')||'internal'},async *[Symbol.asyncIterator](){
