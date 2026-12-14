@@ -1,11 +1,12 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createPreview} from './preview-db.mjs';
+import {journeys,createJourney,completeTask} from './lifecycle.mjs';
 import {view,submit,decide,history} from './service.mjs';
 
 const demoActors={emp:{tenant:'atlas',id:'emp'},mgr:{tenant:'atlas',id:'mgr'},hr:{tenant:'atlas',id:'hr'},gulf:{tenant:'atlas',id:'uae'},cedar:{tenant:'cedar',id:'hr'}};
-export async function start(port=0){
- const db=await createPreview({large:true});
+export async function start(port=0,{dataDir}={}){
+ const db=await createPreview({large:true,dataDir});
  const files={'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/arrow-hr.svg':['arrow-hr.svg','image/svg+xml']};
  const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');
@@ -23,17 +24,21 @@ export async function start(port=0){
    const actor=Object.hasOwn(demoActors,key)?demoActors[key]:null;
    if(!actor)return json(401,{error:'Choose a demo role.'});
    const item=url.pathname.match(/^\/api\/leave\/([a-f0-9-]+)$/);
+   const journey=url.pathname.match(/^\/api\/lifecycle\/([a-f0-9-]+)\/([a-z-]+)$/);
    if(req.method==='GET'){
+    if(url.pathname==='/api/lifecycle')return json(200,await journeys(db,actor));
     if(url.pathname==='/api/workspace')return json(200,await view(db,actor,Object.fromEntries(url.searchParams)));
     if(item)return json(200,await history(db,actor,item[1]));
    }
-   if(req.method==='POST'&&(item||url.pathname==='/api/leave')){
+   if(req.method==='POST'&&(item||journey||url.pathname==='/api/leave'||url.pathname==='/api/lifecycle')){
     if(req.headers['content-type']!=='application/json')return json(415,{error:'Expected JSON.'});
     let len=0;const parts=[];
     for await(const b of req){len+=b.length;if(len>4096)return json(413,{error:'Request too large.'});parts.push(b);}
     let body;
     try {body=JSON.parse(Buffer.concat(parts));}catch{return json(400,{error:'Invalid JSON.'});}
     if(!body||typeof body!=='object'||Array.isArray(body))return json(400,{error:'Expected an object.'});
+    if(journey)return json(200,await completeTask(db,actor,journey[1],journey[2]));
+    if(url.pathname==='/api/lifecycle')return json(201,await createJourney(db,actor,body));
     return item?json(200,await decide(db,actor,item[1],body)):json(201,await submit(db,actor,body));
    }
    return json(404,{error:'Not found.'});
@@ -43,5 +48,5 @@ export async function start(port=0){
  return {url:'http://127.0.0.1:'+server.address().port, close:async()=>{await new Promise((ok,bad)=>server.close(e=>e?bad(e):ok()));await db.close();}};
 }
 if(process.argv[1]&&new URL('file://'+process.argv[1]).href===import.meta.url){
- const app=await start(Number(process.env.PORT??3100));console.log('Arrow HR synthetic preview:',app.url);
+ const app=await start(Number(process.env.PORT??3100),{dataDir:process.env.ARROW_HR_PREVIEW_DB});console.log('Arrow HR synthetic preview:',app.url);
 }

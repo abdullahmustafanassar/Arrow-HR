@@ -6,6 +6,47 @@ const dict={
 let lang=localStorage.getItem('arrow-hr-v2-lang')==='ar'?'ar':'en',theme=localStorage.getItem('arrow-hr-v2-theme')==='light'?'light':'dark';
 let cursor=[''],last,next=null,generation=0;
 const t=k=>dict[lang][k]||k, status=k=>t(k==='hr'?'stageHR':k);
+
+const lifecycleLabels={
+ en:{life:'Employee journeys',assign:'Assign checklist',onboard:'Onboarding',offboard:'Offboarding',holder:'Employee',done:'Complete',history:'Activity history',assigned:'Assigned','review-policy':'Review introduction and policies','welcome-meeting':'Hold welcome meeting','confirm-documents':'Confirm onboarding documents','return-equipment':'Return work equipment','handover':'Review work handover','review-closure':'Review closure checklist',progress:'completed',empty:'No employee journeys yet.'},
+ ar:{life:'مسارات الموظفين',assign:'تعيين قائمة المهام',onboard:'تهيئة الموظف الجديد',offboard:'إنهاء الخدمة',holder:'الموظف',done:'إكمال',history:'سجل النشاط',assigned:'تم التعيين','review-policy':'مراجعة التعريف والسياسات','welcome-meeting':'عقد اجتماع الترحيب','confirm-documents':'تأكيد مستندات التهيئة','return-equipment':'إعادة معدات العمل','handover':'مراجعة تسليم العمل','review-closure':'مراجعة قائمة إنهاء الخدمة',progress:'مكتملة',empty:'لا توجد مسارات للموظفين بعد.'}
+};
+const lt=k=>lifecycleLabels[lang][k]||k;
+let lifecycleGeneration=0;
+async function loadJourneys(){
+ const gen=++lifecycleGeneration, box=$('journeys-results');
+ box.replaceChildren();
+ try{
+  const data=await api('/api/lifecycle');
+  if(gen!==lifecycleGeneration)return;
+  $('journeys-title').textContent=lt('life');
+  $('journeys-nav').textContent=lt('life');
+  if(data.canAssign&&data.eligible.length){
+   const form=el('form',undefined,'controls leave-form'), names=el('select'), kinds=el('select');
+   names.setAttribute('aria-label',lt('holder')); kinds.setAttribute('aria-label',lt('assign'));
+   names.replaceChildren(...data.eligible.map(p=>new Option(p.name,p.id)));
+   kinds.replaceChildren(...['onboard','offboard'].map(k=>new Option(lt(k),k)));
+   form.append(names,kinds,button('assign',async()=>{await api('/api/lifecycle',{person:names.value,kind:kinds.value});await loadJourneys();}));
+   form.lastChild.textContent=lt('assign');
+   box.append(form);
+  }
+  if(!data.records.length)box.append(el('p',lt('empty')));
+  for(const j of data.records){
+   const card=el('article',undefined,'panel'), tasks=el('ul'), history=el('details'), events=el('ol');
+   const n=j.tasks.filter(t=>t.completed).length;
+   card.append(el('h3',j.name+' · '+lt(j.kind)),el('p',new Intl.NumberFormat(lang).format(n)+' / '+new Intl.NumberFormat(lang).format(j.tasks.length)+' '+lt('progress')));
+   for(const step of j.tasks){
+    const item=el('li',lt(step.step)+' · '+step.owner+' ');
+    if(step.completed)item.append(el('span','✓'));
+    else if(step.can_complete){const b=button('done',async()=>{await api('/api/lifecycle/'+j.id+'/'+step.step,{});await loadJourneys();});b.textContent=lt('done');item.append(b);}
+    tasks.append(item);
+   }
+   history.append(el('summary',lt('history')),events);
+   for(const e of j.events)events.append(el('li',lt(e.step)+' · '+e.actor+' · '+new Date(e.at).toLocaleString(lang)));
+   card.append(tasks,history);box.append(card);
+  }
+ }catch(e){if(gen===lifecycleGeneration)note(e.message);}
+}
 function localize(){
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.documentElement.dataset.theme=theme;
  for(const el of document.querySelectorAll('[data-l]'))el.textContent=t(el.dataset.l);
@@ -13,7 +54,7 @@ function localize(){
  $ ('language').textContent=lang==='en'?'🇪🇬 العربية':'🇺🇸 English';
  $ ('theme').textContent=theme==='dark'?'☀':'☾';$('theme').setAttribute('aria-label',t('theme'));
  $('search').setAttribute('aria-label',t('search'));$('entity').setAttribute('aria-label',t('entity'));
- if(last)render(last);
+ if(last){render(last);void loadJourneys();}
 }
 async function api(path,body){
  const res=await fetch(path,{headers:{'x-arrow-demo-role':$('role').value,...(body?{'Content-Type':'application/json'}:{})},...(body?{method:'POST',body:JSON.stringify(body)}:{})});
@@ -58,11 +99,11 @@ $('request').addEventListener('submit',async e=>{
  try{await api('/api/leave',{kind:$('kind').value,starts:$('starts').value,ends:$('ends').value});e.target.reset();note(t('sent'));await refresh();}
  catch(err){note(err.message);}finally{b.disabled=false;}
 });
-$('role').addEventListener('change',()=>{cursor=[''];$('entity').value='';$('search').value='';$('history').replaceChildren();if($('dialog').open)$('dialog').close();last=null;$('people').replaceChildren();$('requests').replaceChildren();note('');refresh();});
+$('role').addEventListener('change',()=>{cursor=[''];$('entity').value='';$('search').value='';$('history').replaceChildren();if($('dialog').open)$('dialog').close();last=null;$('people').replaceChildren();$('requests').replaceChildren();note('');refresh();void loadJourneys();});
 $('filters').addEventListener('submit',e=>{e.preventDefault();cursor=[''];refresh();});
 $('next').addEventListener('click',()=>{if(next){cursor.push(next);refresh();}});
 $('previous').addEventListener('click',()=>{if(cursor.length>1){cursor.pop();refresh();}});
 $('close').addEventListener('click',()=>$('dialog').close());
 $('language').addEventListener('click',()=>{lang=lang==='en'?'ar':'en';localStorage.setItem('arrow-hr-v2-lang',lang);localize();});
 $('theme').addEventListener('click',()=>{theme=theme==='dark'?'light':'dark';localStorage.setItem('arrow-hr-v2-theme',theme);localize();});
-localize();await refresh();
+localize();await Promise.all([refresh(),loadJourneys()]);
