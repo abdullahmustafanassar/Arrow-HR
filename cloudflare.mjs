@@ -53,7 +53,8 @@ export class HrPilotStore extends DurableObject {
    schedule:async time=>{const current=await this.storage.getAlarm();if(current===null||current>time)await this.storage.setAlarm(time);}});
   return this.demo;
  }
- async alarm(){
+ async alarm(){await this.flushDemo();}
+ async flushDemo(){
   const demo=this.getDemo();
   demo.prune();
   const due=await demo.deliver();
@@ -67,8 +68,13 @@ export class HrPilotStore extends DurableObject {
  }
  async fetch(request){
   const url=new URL(request.url);
-  if(url.pathname==='/api/demo-request'||url.pathname.startsWith('/api/demo-requests'))
-   return this.getDemo().fetch(request);
+  if(url.pathname==='/api/demo-request'||url.pathname.startsWith('/api/demo-requests')){
+   const result=await this.getDemo().fetch(request);
+   if(url.pathname==='/api/demo-request'&&request.method==='POST'&&[200,201].includes(result.status)){
+    this.ctx.waitUntil(this.flushDemo().catch(()=>{}));
+   }
+   return result;
+  }
   const headers=Object.fromEntries(request.headers);
   headers.host=url.host;
   const req={method:request.method,url:url.pathname+url.search,headers,socket:{encrypted:url.protocol==='https:',remoteAddress:request.headers.get('CF-Connecting-IP')||'internal'},async *[Symbol.asyncIterator](){

@@ -52,13 +52,13 @@ export function resendDemoMailer(key,{fetcher=fetch}={}){
  return async (row,channel)=>{
   const messages=demoEmails(row);
   const response=await fetcher('https://api.resend.com/emails',{
-   method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+   method:'POST',redirect:'manual',signal:AbortSignal.timeout(5000),
    headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'arrow-hr-demo/v1/'+row.id+'/'+channel},
    body:JSON.stringify(messages[channel==='team'?0:1])
   });
   if(!response.ok){
    const error=new Error('Mail provider did not accept the message.');
-   error.permanent=response.status>=400&&response.status<500&&![408,409,429].includes(response.status);
+   error.permanent=response.status>=300&&response.status<500&&![408,409,429].includes(response.status);
    throw error;
   }
   const result=await response.json();
