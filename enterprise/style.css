@@ -9,3 +9,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:15px;pa
 main,.shell,.panel,.table,.sidebar{min-width:0}
 @media(max-width:850px){body{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:500px){header .controls,header .controls label,header select{max-width:100%;min-width:0}}
+#talent-content>article{margin-block:1rem;overflow-wrap:anywhere}
+#talent-content :is(input,select,textarea){max-inline-size:100%;min-inline-size:0}
+#talent-content textarea{font:inherit;min-block-size:4em;background:var(--panel);color:inherit}
+#talent-content progress{max-inline-size:100%;accent-color:#8b6ad2}

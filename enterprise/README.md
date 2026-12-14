@@ -31,3 +31,9 @@ See [ENTERPRISE-BLUEPRINT.md](ENTERPRISE-BLUEPRINT.md) for the benchmark, comple
 Group HR can assign an onboarding and an offboarding checklist to employees with a line manager. The checklist assigns one action each to the employee, the manager and the HR assigner. A journey and its completion history can be read by those participants and Group HR. Only a task's assigned owner can complete it. Duplicate task completion and duplicate journey assignment are rejected. These are checklists: they do not automatically revoke accounts, handle payroll, or collect employment documents. Templates are built in, not editable; recurring assignments and broad delegation are not included.
 
 The default demo still resets at restart. For an isolated, persistent local synthetic preview use `ARROW_HR_PREVIEW_DB=/absolute/path/to/new-local-demo-db npm start`; use a private writable location, never the production database. When preparing isolated managed PostgreSQL staging, run `lifecycle.sql` after `schema.sql` under the migration role. Enterprise identity is still required before exposing a deployed service.
+
+### Performance review walkthrough (synthetic use only)
+
+In the enterprise preview, switch to Group HR and use **Performance & growth**. Search by name (e.g. Noura), then assign a named review cycle with a goal. As Employee, update progress and submit a reflection. As Line manager, record feedback and an optional development action. As Employee, close that action. Open Audit history to check role handoffs. Existing pilot and landing are unchanged. This is a single-goal, individually assigned review workflow, not configurable 360 feedback or live HR data.
+
+Apply `talent.sql` after the foundation and lifecycle migrations for a new reviewed PostgreSQL environment; the local preview migrates its own fictional database. See [all 12 module acceptance criteria](HR-MODULE-ACCEPTANCE.md).
