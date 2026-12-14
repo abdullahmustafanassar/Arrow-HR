@@ -115,3 +115,21 @@ html:not([dir=rtl]) :is(h1,h2,h3){font-family:ArrowSpace,Manrope,system-ui,sans-
 .hcm-intro .hcm-dashboard-bars{display:flex;align-items:end;gap:10%;height:clamp(12px,2vw,28px);margin-top:.25rem}
 .hcm-intro .hcm-dashboard-bars i{width:16%;height:48%;background:#9f83dd;border-radius:3px 3px 0 0}.hcm-intro .hcm-dashboard-bars i:nth-child(2){height:68%;background:#baa4f8}.hcm-intro .hcm-dashboard-bars i:nth-child(3){height:56%;background:#a4bdf1}.hcm-intro .hcm-dashboard-bars i:nth-child(4){height:92%;background:#845cda}
 .hcm-intro .hcm-dashboard-badge{position:absolute;inset-inline-start:clamp(10px,3.4vw,47px);inset-block-end:clamp(4px,.65vw,9px);padding:2px 6px;border:1px solid var(--art-rule);border-radius:5px;background:var(--art-pane);color:var(--art-muted);font-size:clamp(.46rem,.72vw,.63rem);line-height:1.2}
+
+/* The same demo form becomes a native modal when JavaScript is available. */
+.demo-modal{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:min(94vw,800px);max-width:94vw;max-block-size:calc(100vh - 2rem);max-block-size:calc(100dvh - 2rem);overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:1.15rem;box-shadow:0 28px 100px #0b061a85}
+.demo-modal::backdrop{background:#0b061ac7}
+.demo-modal .demo-card{position:relative;box-shadow:none;border:none;scroll-margin:0}
+.demo-modal .demo-card>h2,.demo-modal .demo-card>.eyebrow{padding-inline-end:2.5rem}
+.demo-modal .demo-modal-close{position:absolute;inset-block-start:clamp(.65rem,2vw,1rem);inset-inline-end:clamp(.65rem,2vw,1rem);display:grid;place-items:center;inline-size:2.45rem;block-size:2.45rem;padding:0;border:1px solid var(--line);border-radius:.65rem;background:var(--card);color:var(--ink);font:inherit;font-size:1.55rem;line-height:1;cursor:pointer}
+.demo-modal .demo-modal-close:hover{border-color:var(--ink)}
+.demo-modal .demo-modal-close:focus-visible{outline:2px solid var(--link);outline-offset:3px}
+html:has(.demo-modal[open]){overflow:hidden}
+
+/* Photos for the role-scenario carousel only. */
+#scenario-slides[data-carousel]>.audience:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(.8rem,3vw,2rem);align-items:center}
+#scenario-slides .scenario-photo{margin:0;min-width:0;font-size:.78rem;color:var(--muted)}
+#scenario-slides .scenario-photo img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line);border-radius:.75rem}
+#scenario-slides .scenario-photo figcaption{margin-block-start:.35rem}
+#scenario-slides .scenario-photo a{text-decoration:underline;color:var(--link)}
+@media(max-width:760px){#scenario-slides[data-carousel]>.audience:not([hidden]){grid-template-columns:minmax(0,1fr)}}
