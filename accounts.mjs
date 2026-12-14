@@ -1,4 +1,4 @@
-export function buildAccounts({all,one,run,fail,access,txt,now}){
+export function buildAccounts({all,one,run,fail,access,txt,now,listCapabilities}){
  const statusJoin='LEFT JOIN account_disables d ON d.tenant=u.tenant AND d.user_id=u.id';
  const byId=(tenant,id)=>one('SELECT u.id,u.role,u.employee_id,d.disabled_at FROM users u '+statusJoin+' WHERE u.tenant=? AND u.id=?',tenant,id);
  const normalizeRole=value=>{if(!['admin','manager','employee'].includes(value))fail('Choose a supported role.');return value;};
@@ -11,7 +11,8 @@ export function buildAccounts({all,one,run,fail,access,txt,now}){
   const total=one('SELECT COUNT(*) AS n FROM users u'+filter,...args).n;
   const pages=Math.max(1,Math.ceil(total/pageSize));page=Math.min(page,pages);
   const rows=all(`SELECT u.id,u.name,u.email,u.role,d.disabled_at,e.id AS employee_id,e.title AS employee_name,e.status AS employee_status FROM users u ${statusJoin} LEFT JOIN records e ON e.tenant=u.tenant AND e.module='employees' AND e.id=u.employee_id`+filter+' ORDER BY u.name COLLATE NOCASE,u.id LIMIT ? OFFSET ?',...args,pageSize,(page-1)*pageSize);
-  return {page,pages,total,rows:rows.map(r=>({id:r.id,name:r.name,email:r.email,role:r.role,active:r.disabled_at==null,disabledAt:r.disabled_at??null,self:actor.id===r.id,employee:r.employee_id?{id:r.employee_id,name:r.employee_name,archived:r.employee_status==='archived'}:null}))};
+  const caps=listCapabilities(actor,rows.map(r=>r.id));
+  return {page,pages,total,rows:rows.map(r=>({id:r.id,name:r.name,email:r.email,role:r.role,capabilities:caps.get(r.id),active:r.disabled_at==null,disabledAt:r.disabled_at??null,self:actor.id===r.id,employee:r.employee_id?{id:r.employee_id,name:r.employee_name,archived:r.employee_status==='archived'}:null}))};
  }
  function act(actor,action,data){
   access(actor,'admin');
