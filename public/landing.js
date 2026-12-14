@@ -31,7 +31,9 @@ const modules=[
 ['relations','Employee relations','علاقات الموظفين','Submit confidential workplace concerns and track their review and resolution.','قدّم بلاغات العمل بسرّية وتابع مراجعتها وتسويتها.'],
 ['performance','Performance reviews','تقييم الأداء','Assign a review, collect an employee reflection and record manager or HR feedback.','عيّن مراجعة للأداء واجمع التقييم الذاتي للموظف وسجّل ملاحظات المدير أو الموارد البشرية.'],
 ['succession','Succession planning','تخطيط التعاقب الوظيفي','Track nominations and development readiness for key roles.','تابع الترشيحات وخطط التطوير والجاهزية للأدوار الرئيسية.'],
-['engagement','Engagement polls','استطلاعات الموظفين','Publish internal polls with identified answers restricted to authorised viewers.','انشر استطلاعات داخلية لا يطّلع على إجاباتها المحددة الهوية إلا الأشخاص المخوّلون.']
+['engagement','Engagement polls','استطلاعات الموظفين','Publish internal polls with identified answers restricted to authorised viewers.','انشر استطلاعات داخلية لا يطّلع على إجاباتها المحددة الهوية إلا الأشخاص المخوّلون.'],
+['users','Users & permissions','المستخدمون والصلاحيات','Review roles and linked employee profiles, and manage account access with an audit trail.','راجع الأدوار وملفات الموظفين المرتبطة وأدر صلاحية الدخول مع سجل للتغييرات.'],
+['country-policy','Country policy settings','إعدادات سياسات الدولة','Preview Egypt’s operating defaults or keep manual settings. Policy versions preserve historical records.','راجع إعدادات مصر التشغيلية أو احتفظ بالإعدادات اليدوية، مع حفظ الإصدارات للسجلات السابقة.']
 ];
 const dialog=$('#preview'),previewImg=$('#previewImage'),screens=[];
 const themePath=(file)=>'/media/'+(root.dataset.theme==='light'?'light/':'')+file+'.webp';
