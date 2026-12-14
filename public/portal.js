@@ -101,7 +101,7 @@ function draw(){
 let hostedInvite=false;
 function drawAuth(){
  const trial=authMode==='trial';
- app.innerHTML='<div class="signedout"><aside class="auth-art">'+word()+'<div class="intro"><p class="eyebrow">'+esc(L('The people workspace','مساحة عمل الموظفين'))+'</p><h1>'+esc(L('Manage people.','أدر شؤون فريقك.'))+' <span>'+esc(L('Move work forward.','وطوّر أعمالك.'))+'</span></h1><p>'+esc(L('A private home for employee records, attendance, leave, pay and growth.','مساحة خاصة لسجلات الموظفين والحضور والإجازات والرواتب والتطوير.'))+'</p></div><p class="auth-bottom fine">'+esc(L('Arrow Solutions · Secure workspace','Arrow Solutions · مساحة عمل خاصة'))+'</p></aside><main id="main" class="auth-main"><div class="auth-top">'+controls()+'</div><section class="auth-box"><p class="eyebrow">'+esc(L('Arrow HR portal','بوابة Arrow HR'))+'</p><h2>'+esc(trial?L('Start a free month','ابدأ شهرًا مجانيًا'):L('Sign in','تسجيل الدخول'))+'</h2><p class="muted">'+esc(trial?L('Create an isolated pilot workspace. No payment is taken. Use fictional data only in this pilot.','أنشئ مساحة عمل تجريبية مستقلة. لن يُحصّل أي مبلغ. استخدم بيانات وهمية فقط.'):L('Access your company’s private workspace.','ادخل إلى مساحة عمل شركتك الخاصة.'))+'</p><form class="form" id="auth-form">'+(trial?(hostedInvite?field('invite',L('Pilot invitation code','رمز دعوة النسخة التجريبية'),{required:true,max:128,auto:'off'}):'')+field('company',L('Company','الشركة'),{required:true,max:80})+field('name',L('Full name','الاسم الكامل'),{required:true,max:80,auto:'name'}):'')+field('email',L('Work email','البريد الإلكتروني للعمل'),{type:'email',auto:'username',required:true,max:160})+field('password',L('Password','كلمة المرور'),{type:'password',auto:trial?'new-password':'current-password',required:true,min:trial?12:undefined,max:128})+'<p class="msg-error" id="auth-error" role="alert"></p><button class="btn primary" type="submit">'+esc(trial?L('Create trial workspace','إنشاء مساحة تجريبية'):L('Sign in','دخول'))+'</button></form><p class="auth-switch">'+(trial?esc(L('Already have a workspace? ','لديك مساحة عمل؟ '))+btn(L('Sign in','دخول'),'auth-login',{cls:'sm ghost'}):esc(L('New company? ','شركة جديدة؟ '))+btn(L('Start a trial','بدء فترة تجريبية'),'auth-trial',{cls:'sm ghost'}))+'</p>'+(demo&&!trial?'<div class="note">'+esc(L('Explore a workspace with fictional records.','استكشف مساحة عمل بسجلات وهمية.'))+'<div class="auth-switch">'+btn(L('Sign in to demo','الدخول إلى العرض التجريبي'),'demo-login',{cls:'sm ghost'})+'</div></div>':'')+'</section></main></div>';
+ app.innerHTML='<div class="signedout"><aside class="auth-art">'+word()+'<div class="intro"><p class="eyebrow">'+esc(L('The people workspace','مساحة عمل الموظفين'))+'</p><h1>'+esc(L('Manage people.','أدر شؤون فريقك.'))+' <span>'+esc(L('Move work forward.','وطوّر أعمالك.'))+'</span></h1><p>'+esc(L('A private home for employee records, attendance, leave, pay and growth.','مساحة خاصة لسجلات الموظفين والحضور والإجازات والرواتب والتطوير.'))+'</p></div><p class="auth-bottom fine">'+esc(L('Arrow Solutions · Secure workspace','Arrow Solutions · مساحة عمل خاصة'))+'</p></aside><main id="main" class="auth-main"><div class="auth-top">'+controls()+'</div><section class="auth-box"><p class="eyebrow">'+esc(L('Arrow HR portal','بوابة Arrow HR'))+'</p><h2>'+esc(trial?L('Start a free month','ابدأ شهرًا مجانيًا'):L('Sign in','تسجيل الدخول'))+'</h2><p class="muted">'+esc(trial?L('Create an isolated pilot workspace. No payment is taken. Use fictional data only in this pilot.','أنشئ مساحة عمل تجريبية مستقلة. لن يُحصّل أي مبلغ. استخدم بيانات وهمية فقط.'):L('Access your company’s private workspace.','ادخل إلى مساحة عمل شركتك الخاصة.'))+'</p><form class="form" id="auth-form">'+(trial?(hostedInvite?field('invite',L('Pilot invitation code','رمز دعوة النسخة التجريبية'),{required:true,max:128,auto:'off'}):'')+field('company',L('Company','الشركة'),{required:true,max:80})+field('name',L('Full name','الاسم الكامل'),{required:true,max:80,auto:'name'}):'')+field('email',L('Work email','البريد الإلكتروني للعمل'),{type:'email',auto:'username',required:true,max:160})+field('password',L('Password','كلمة المرور'),{type:'password',auto:trial?'new-password':'current-password',required:true,min:trial?12:undefined,max:128})+(!trial?field('remember',L('Keep me signed in on this device','أبقني مسجّل الدخول على هذا الجهاز'),{type:'checkbox'}):'')+'<p class="msg-error" id="auth-error" role="alert"></p><button class="btn primary" type="submit">'+esc(trial?L('Create trial workspace','إنشاء مساحة تجريبية'):L('Sign in','دخول'))+'</button></form><p class="auth-switch">'+(trial?esc(L('Already have a workspace? ','لديك مساحة عمل؟ '))+btn(L('Sign in','دخول'),'auth-login',{cls:'sm ghost'}):esc(L('New company? ','شركة جديدة؟ '))+btn(L('Start a trial','بدء فترة تجريبية'),'auth-trial',{cls:'sm ghost'}))+'</p>'+(demo&&!trial?'<div class="note">'+esc(L('Explore a workspace with fictional records.','استكشف مساحة عمل بسجلات وهمية.'))+'<div class="auth-switch">'+btn(L('Sign in to demo','الدخول إلى العرض التجريبي'),'demo-login',{cls:'sm ghost'})+'</div></div>':'')+'</section></main></div>';
 }
 function field(name,label,o={}){
  const attrs='name="'+esc(name)+'" '+(o.required?'required ':'')+(o.auto?'autocomplete="'+esc(o.auto)+'" ':'')+(o.max?'maxlength="'+Number(o.max)+'" ':'')+(o.min!==undefined?(o.type==='number'?'min':'minlength')+'="'+Number(o.min)+'" ':'')+(o.maximum!==undefined?'max="'+Number(o.maximum)+'" ':'')+(o.step?'step="'+esc(o.step)+'" ':'')+(o.placeholder?'placeholder="'+esc(o.placeholder)+'" ':'');
@@ -110,13 +110,14 @@ function field(name,label,o={}){
  return '<label class="field"><span>'+esc(label)+'</span>'+el+(o.hint?'<span class="fine">'+esc(o.hint)+'</span>':'')+'</label>';
 }
 const v=(r,...keys)=>keys.map(k=>extra(r,k)).find(x=>x!==''&&x!==null&&x!==undefined)??'';
+const employeeLabel=r=>employeeUI.name(r,arabic);
 const display=(r)=>r.title||v(r,'name','employeeName','label')||'—';
 const mainName=(r,sub='')=>'<span class="row-name">'+esc(display(r))+'</span>'+(sub?'<span class="cell-sub">'+esc(sub)+'</span>':'');
 const label=(en,ar)=>[en,ar];
 const col=(en,ar,render)=>[en,ar,render];
 const common=col('Status','الحالة',r=>badge(r.status));
 const schemas={
- employees:[col('Employee','الموظف',r=>'<span class="person"><span class="avatar">'+esc(initials(display(r)))+'</span><span>'+mainName(r,v(r,'email'))+'</span></span>'),col('Department','القسم',r=>quote(v(r,'department'))),col('Role / title','المسمى الوظيفي',r=>quote(v(r,'position','role','jobTitle'))),col('Site','الموقع',r=>quote(v(r,'location','site'))),col('Start date','تاريخ البدء',r=>date(v(r,'startDate','hireDate'))),common],
+ employees:[col('Employee','الموظف',r=>'<span class="person">'+employeeUI.avatar(r,{esc,initials,arabic})+'<span><span class="row-name">'+esc(employeeLabel(r))+'</span>'+(v(r,'email')?'<span class="cell-sub"><bdi>'+esc(v(r,'email'))+'</bdi></span>':'')+'</span></span>'),col('Department','القسم',r=>quote(v(r,'department'))),col('Role / title','المسمى الوظيفي',r=>quote(v(r,'position','role','jobTitle'))),col('Site','الموقع',r=>quote(v(r,'location','site'))),col('Start date','تاريخ البدء',r=>date(v(r,'startDate','hireDate'))),common],
  reports:[col('Employee','الموظف',r=>mainName(r)),col('Work date','تاريخ العمل',r=>date(v(r,'date')||r.createdAt)),col('In','دخول',r=>esc(clockTime(v(r,'checkIn')))),col('Out','خروج',r=>esc(clockTime(v(r,'checkOut')))),col('Worked','مدة العمل',r=>esc(minutes(v(r,'workedMinutes')))),col('Verification','التحقق',r=>quote(v(r,'verification','reason'))),common],
  payroll:[col('Payroll record','قيد الراتب',r=>mainName(r,v(r,'employeeName','period'))),col('Period','الفترة',r=>quote(v(r,'period'))),col('Base','الأساسي',r=>money(v(r,'base'),v(r,'currency'))),col('Allowances','البدلات',r=>money(v(r,'allowances'),v(r,'currency'))),col('Deductions','الاستقطاعات',r=>money(v(r,'deductions'),v(r,'currency'))),col('Estimate','التقدير',r=>money(v(r,'net','total','netPay'),v(r,'currency'))),common],
  leave:[col('Request','الطلب',r=>mainName(r,v(r,'employeeName','type'))),col('From','من',r=>date(v(r,'start','startDate'))),col('Until','إلى',r=>date(v(r,'end','endDate'))),col('Days','الأيام',r=>quote(v(r,'days'))),col('Type','النوع',r=>quote(v(r,'type'))),common],
@@ -134,7 +135,7 @@ const searchable=(r)=>[r.title,r.status,...Object.values(r.data||{})].filter(x=>
 const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
  if(editable.includes(m)&&admin())b+=btn(L('Edit','تعديل'),'edit@'+m,{id:r.id,cls:'sm'});
- if(m==='employees'&&admin())b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
+ if(m==='employees'&&admin()&&!r.data?.hasAccount)b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
  if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested')b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
  if(m==='leave'&&elevated()&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
  if((m==='payroll'||m==='salary')&&admin()&&r.status==='draft')b+=btn(L('Approve','اعتماد'),'approve@payroll',{id:r.id,cls:'sm'});
@@ -289,16 +290,19 @@ function settingsPage(){
  return heading('settings')+policySettings()+info(L('These defaults are configurable, not country-specific employment or payroll rules.','هذه إعدادات قابلة للتخصيص وليست قواعد توظيف أو رواتب معتمدة لأي دولة.'),true)+card(L('Company policy defaults','إعدادات سياسات الشركة'),'<form id="settings-form" class="form"><div class="form-grid">'+field('timezone',L('Time zone (IANA)','المنطقة الزمنية (IANA)'),{value:c.timezone||'Africa/Cairo',required:true,max:80})+field('currency',L('Currency (ISO code)','العملة (رمز ISO)'),{value:c.currency||'USD',required:true,max:3})+field('locale',L('Company language','لغة الشركة'),{options:[['en','English'],['ar','العربية']],value:c.locale||'en'})+field('leaveDays',L('Default annual leave days','الإجازة السنوية الافتراضية'),{type:'number',value:c.leaveDays??21,min:0,maximum:365,required:true})+field('attendanceMode',L('Attendance mode','وضع الحضور'),{options:[['flexible',L('Flexible','مرن')],['onsite',L('On-site boundary','نطاق موقع العمل')]],value:c.attendanceMode||'flexible'})+field('siteName',L('Site name','اسم الموقع'),{value:c.siteName||'',max:100})+field('siteLat',L('Site latitude','خط عرض الموقع'),{type:'number',min:-90,maximum:90,step:'any',value:c.siteLat})+field('siteLng',L('Site longitude','خط طول الموقع'),{type:'number',min:-180,maximum:180,step:'any',value:c.siteLng})+field('radiusMeters',L('Allowed radius (meters)','النطاق المسموح (بالمتر)'),{type:'number',min:30,maximum:2000,value:c.radiusMeters??150,required:true})+field('deviceRequired',L('Require approved browser','يلزم متصفح معتمد'),{type:'checkbox',value:c.deviceRequired})+'</div><fieldset class="note"><legend>'+esc(L('Working days','أيام العمل'))+'</legend><div class="actions">'+weekdays.map(([value,name])=>'<label class="field inline"><input type="checkbox" name="workweek" value="'+value+'" '+(days.map(Number).includes(Number(value))?'checked':'')+'>'+esc(name)+'</label>').join('')+'</div></fieldset><div class="form-end"><button class="btn primary" type="submit">'+esc(L('Save policy','حفظ السياسة'))+'</button></div></form>')+recordCard('devices',L('Browser approvals','اعتمادات المتصفحات'),{max:8});
 }
 function dialog(head,body){
+ modal.classList.toggle('employee-dialog',body.includes('data-employee-panel'));
  modal.innerHTML='<div class="modal-head"><h2 id="modal-title">'+esc(head)+'</h2>'+btn(L('Close','إغلاق'),'close-dialog',{icon:'close',iconOnly:true,cls:'icon ghost'})+'</div><div class="modal-body">'+body+'</div>';
  if(!modal.open)modal.showModal();
 }
 function editDialog(m,r=null){
+ if(m==='employees')return dialog(r?L('Edit employee profile','تعديل ملف الموظف'):L('New employee','موظف جديد'),employeeUI.editor(r,{L,esc,btn,badge,field,initials,arabic}));
  const mapped=['devices','exceptions'].includes(m)?'attendance':m==='invite'?'employees':m;
  const action=m==='devices'?'enroll':m==='exceptions'?'exception':m==='invite'?'invite':m==='leave'?'request':r?'update':'create';
- const fields=formFields(m,m==='invite'?null:r);
+ const fields=formFields(m,m==='invite'?(r?{data:{email:r.data?.email}}:null):r);
  dialog(m==='devices'?L('Enroll browser','تسجيل المتصفح'):m==='exceptions'?L('Request an attendance exception','طلب استثناء للحضور'):m==='invite'?L('Create a pilot login','إنشاء دخول تجريبي'):m==='leave'?L('New leave request','طلب إجازة جديد'):r?L('Edit record','تعديل السجل'):L('New record','سجل جديد'),'<form class="form" id="edit-form" data-module="'+mapped+'" data-action="'+action+'" data-id="'+esc(r?.id||'')+'">'+fields+'<p class="msg-error" id="edit-error" role="alert"></p><div class="form-end">'+(r&&editable.includes(m)?btn(L('Archive','أرشفة'),'archive@'+m,{id:r.id,cls:'danger'}):'')+btn(L('Cancel','إلغاء'),'close-dialog')+'<button class="btn primary" type="submit">'+esc(m==='leave'?L('Submit request','إرسال الطلب'):L('Save','حفظ'))+'</button></div></form>');
 }
 function viewDialog(m,r){
+ if(m==='employees')return dialog(L('Employee profile','ملف الموظف'),employeeUI.profile(r,{L,esc,btn,badge,icon,initials,arabic,admin:admin(),selfId:uid(),linkedEmployee:state?.user?.employeeId}));
  const fields=shape[m==='salary'||m==='payroll'?'salary':m==='vacations'?'leave':m]||[];
  const ds=fields.filter(([k])=>k!=='title').flatMap(([k,en,ar])=>{let val=extra(r,k);return val!==''&&typeof val!=='object'?[[L(en,ar),val]]:[]});
  if(!ds.length){
@@ -372,6 +376,8 @@ async function command(el){
  if(c==='page-prev'||c==='page-next'){page+=c==='page-prev'?-1:1;$('#results').innerHTML=tableBlock(module,{filter:true});$('#results .scroll')?.focus();return}
  if(c==='export'){csv(m);return}
  if(c==='check-in'||c==='check-out'){await punch(c);return}
+ if(c==='employee-photo'&&record&&admin())return dialog(L('Manage profile photo','إدارة الصورة الشخصية'),employeeUI.photo(record,{L,esc,btn,initials,arabic}));
+ if(c==='employee-security'&&record&&admin())return dialog(L('Set a new password','تعيين كلمة مرور جديدة'),employeeUI.password(record,{L,esc,btn,field}));
  if(c==='create'){editDialog(m);return}
  if(c==='view'&&record){viewDialog(m,record);return}
  if(c==='edit'&&record){editDialog(m,record);return}
@@ -382,7 +388,7 @@ async function command(el){
 }
 document.addEventListener('click',async(e)=>{
  const a=e.target.closest('[data-route]');
- if(a&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&e.button===0){e.preventDefault();setRoute(a.dataset.route);$('#main h1')?.setAttribute('tabindex','-1');$('#main h1')?.focus();return}
+ if(a&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&e.button===0){e.preventDefault();if(modal.open)modal.close();setRoute(a.dataset.route);$('#main h1')?.setAttribute('tabindex','-1');$('#main h1')?.focus();return}
  const el=e.target.closest('button[data-cmd]');if(!el||el.disabled)return;
  busy(el,true);
  try{await command(el)}catch(e){if(e.status===401&&!el.matches('[data-cmd=demo-login]')){state=null;drawAuth()}flash(errMsg(e),true)}
@@ -390,7 +396,9 @@ document.addEventListener('click',async(e)=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('.layout.open'))navToggle(true)});
 document.addEventListener('submit',async(e)=>{
- const f=e.target;if(f.dataset.workforceModule){e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit?.disabled)return;busy(submit,true);try{await doAction(f.dataset.workforceModule,f.dataset.workforceAction,formObj(f))}catch(e){$('.msg-error',f).textContent=errMsg(e)}finally{busy(submit,false)}return}
+ const f=e.target;
+ if(f.dataset.employeeForm){e.preventDefault();return employeeUI.submit(f,{api,L,busy,errMsg,refresh,draw,flash,modal,submitter:e.submitter})}
+ if(f.dataset.workforceModule){e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit?.disabled)return;busy(submit,true);try{await doAction(f.dataset.workforceModule,f.dataset.workforceAction,formObj(f))}catch(e){$('.msg-error',f).textContent=errMsg(e)}finally{busy(submit,false)}return}
  if(!['auth-form','edit-form','salary-form','settings-form','policy-preview-form','policy-activate-form'].includes(f.id))return;
  e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit?.disabled)return;
  const out=formObj(f);busy(submit,true);

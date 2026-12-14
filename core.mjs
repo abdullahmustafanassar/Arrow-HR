@@ -1,3 +1,4 @@
+import {makeEmployeeProfiles,profileFields,profileValue,photoRequestLimit} from './employee-profile.mjs';
 import {buildOrganisation} from './organisation.mjs';
 import {listedPacks,lookupPack,manualPack,displayPolicy} from './country-policy.mjs';
 import {buildAccounts} from './accounts.mjs';
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS policy_revisions(seq INTEGER PRIMARY KEY AUTOINCREMEN
 CREATE INDEX IF NOT EXISTS policy_revisions_scope ON policy_revisions(tenant,effective_at,seq);
 CREATE TABLE IF NOT EXISTS org_departments(tenant TEXT NOT NULL REFERENCES workspaces(id),id TEXT NOT NULL,name TEXT NOT NULL,name_key TEXT NOT NULL,code TEXT NOT NULL,code_key TEXT NOT NULL,parent_id TEXT,lead_employee_id TEXT,updated_at TEXT NOT NULL,archived_at TEXT,PRIMARY KEY(tenant,id));
 CREATE INDEX IF NOT EXISTS org_departments_scope ON org_departments(tenant,archived_at,name_key);
+CREATE TABLE IF NOT EXISTS employee_photos(tenant TEXT NOT NULL REFERENCES workspaces(id),employee_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,employee_id));
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
@@ -45,6 +47,7 @@ function pass(v){if(typeof v!=='string'||v.length<12||v.length>128)fail('Use a p
 function dt(v){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)fail('Use a valid YYYY-MM-DD date.');return v;}
 function trialEnd(){const t=new Date(),day=t.getUTCDate();t.setUTCDate(1);t.setUTCMonth(t.getUTCMonth()+1);t.setUTCDate(Math.min(day,new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate()));return t.toISOString();}
 function access(u,...roles){if(!roles.includes(u.role))fail('Not permitted for this role.',403);}
+const profiles=makeEmployeeProfiles({all,one,run,fail,now});
 const accounts=buildAccounts({all,one,run,fail,access,txt,now});
 function user(u){return u?{id:u.id,email:u.email,name:u.name,role:u.role}:null;}
 function org(w,u){if(!w)return null;const s=JSON.parse(w.settings);if(u.role!=='admin'){delete s.siteLat;delete s.siteLng;}return {id:w.id,name:w.name,settings:s,trialEnds:w.trial_ends,trialActive:Date.parse(w.trial_ends)>Date.now(),plan:w.plan,demo:w.plan==='demo'};}
@@ -56,6 +59,7 @@ function teamUser(u,owner){return u.role==='admin'||team(u,one('SELECT employee_
 const organisation=buildOrganisation({all,one,run,id,now,find,change,txt,fail,access});
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
 function state(u,w){
+ const profileInfo=profiles.metadata(u);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
  for(const r of all('SELECT * FROM records WHERE tenant=? AND status!=? ORDER BY updated DESC LIMIT 4000',u.tenant,'archived')){
   if(!Object.hasOwn(records,r.module))continue;
@@ -65,7 +69,8 @@ function state(u,w){
    if(r.module==='employees'&&r.id!==u.employee_id&&!team(u,r.id))continue;
    if(['attendance','leave','lifecycle','skills'].includes(r.module)&&r.owner!==u.id&&!teamUser(u,r.owner))continue;
   }
-  records[r.module].push(workforceModules.includes(r.module)?{...map(r),own:r.owner===u.id}:map(r));
+  const item=map(r);
+  records[r.module].push(r.module==='employees'?profiles.employee(u,r,item,profileInfo):(workforceModules.includes(r.module)?{...item,own:r.owner===u.id}:item));
  }
  records.vacations=records.leave.filter(r=>r.status==='approved');records.salary=records.payroll;
  const ds=u.role==='admin'?all('SELECT * FROM devices WHERE tenant=? ORDER BY updated DESC LIMIT 500',u.tenant):all('SELECT * FROM devices WHERE tenant=? AND owner=? ORDER BY updated DESC LIMIT 100',u.tenant,u.id);
@@ -82,7 +87,7 @@ function cookie(req,res,k,v,age){
  const prior=res.getHeader('Set-Cookie')||[],secure=req.socket.encrypted||String(originOverride||'').startsWith('https:');
  res.setHeader('Set-Cookie',[...prior,`${k}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure?'; Secure':''}`]);
 }
-function session(req,res,u){const s=random();run('DELETE FROM sessions WHERE expires<=? OR token=?',Date.now(),hash(jar(req).arrow_hr||''));run('INSERT INTO sessions VALUES(?,?,?)',hash(s),u.id,Date.now()+8*3600000);cookie(req,res,'arrow_hr',s,8*3600);}
+function session(req,res,u,remember=false){const s=random(),seconds=remember===true?30*86400:8*3600;run('DELETE FROM sessions WHERE expires<=? OR token=?',Date.now(),hash(jar(req).arrow_hr||''));run('INSERT INTO sessions VALUES(?,?,?)',hash(s),u.id,Date.now()+seconds*1000);cookie(req,res,'arrow_hr',s,seconds);}
 function localDemo(req){
  const host=new URL(expectedOrigin(req)).hostname;
  return DEMO&&['localhost','127.0.0.1','[::1]'].includes(host);
@@ -231,6 +236,7 @@ function payroll(u,a,d,s){
 function edit(u,m,a,d,passwordDigest){
  access(u,'admin');
  const f=Object.create(null);
+ if(m==='employees'){for(const k of profileFields)if(Object.hasOwn(d,k))f[k]=profileValue(k,d[k],txt,fail);}
  for(const k of fields[m].split(' ')){
   if(!Object.hasOwn(d,k))continue;
   const v=d[k];
@@ -246,16 +252,24 @@ function edit(u,m,a,d,passwordDigest){
  if(d.status==='archived')fail('Use the archive action.');
  if(a==='create'){
   const owner=(m==='skills'||m==='lifecycle')&&d.ownerId?one('SELECT id FROM users WHERE tenant=? AND id=?',u.tenant,txt(d.ownerId,64))?.id??null:null;
-  return add(u.tenant,m,owner,txt(d.title),status(d.status,m==='employees'?'active':'planned'),f);
+  return add(u.tenant,m,owner,txt(d.title??(m==='employees'?(f.nameEn||f.nameAr):null)),status(d.status,m==='employees'?'active':'planned'),f);
  }
  const r=find(u,m,d.id);
  if(a==='archive'){
   if(m==='employees'&&one('SELECT id FROM org_departments WHERE tenant=? AND lead_employee_id=? AND archived_at IS NULL',u.tenant,r.id))fail('Replace this employee as department lead before archiving.',409);
   if(m==='employees'&&one("SELECT 1 FROM records e JOIN users u ON u.tenant=e.tenant AND u.id=json_extract(e.data,'$.managerId') WHERE e.tenant=? AND e.module='employees' AND e.status!='archived' AND u.employee_id=? LIMIT 1",u.tenant,r.id))fail('Reassign this employee’s direct reports before archiving.',409);
   if(m==='employees'&&one('SELECT u.id FROM users u WHERE u.tenant=? AND u.employee_id=? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
+  if(m==='employees')run('DELETE FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
   return change(u,r,'archived');
  }
  if(a==='update'){const prior=JSON.parse(r.data);if(m==='employees'&&prior.departmentId&&Object.hasOwn(f,'department')&&f.department!==prior.department)fail('Change managed department assignments in Departments.',409);return change(u,r,status(d.status,r.status),{...prior,...f},d.title===undefined?r.title:txt(d.title));}
+ if(a==='set-password'&&m==='employees'){
+  const target=profiles.accountToReset(u,r.id);
+  if(!passwordDigest)fail('A new password is required.');
+  run('UPDATE users SET password=? WHERE tenant=? AND id=?',passwordDigest,u.tenant,target);
+  run('DELETE FROM sessions WHERE user=?',target);
+  return r.id;
+ }
  if(a==='invite'&&m==='employees'){
   const address=em(d.email),role=d.role||'employee';
   if(!['manager','employee'].includes(role))fail('Only employee or manager roles may be issued.');
@@ -329,10 +343,10 @@ function json(res,status,x){
  res.setHeader('X-Robots-Tag','noindex, nofollow');
  res.writeHead(status);return res.end(JSON.stringify(x));
 }
-async function body(req){
+async function body(req,max=24000){
  if(!/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type']||'')))fail('Use application/json.',415);
  let chunks=[],length=0;
- for await(const part of req){length+=part.length;if(length>24000)fail('Request is too large.',413);chunks.push(part);}
+ for await(const part of req){length+=part.length;if(length>max)fail('Request is too large.',413);chunks.push(part);}
  try{const x=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(x&&typeof x==='object'&&!Array.isArray(x))return x;}catch{}
  fail('Expected a JSON object.');
 }
@@ -344,6 +358,16 @@ function expectedOrigin(req){
 async function api(req,res,path){
  const [u,w]=getSession(req);
  if(req.method==='GET'){
+  if(path==='/api/employee-photo'){
+   if(!u)fail('Sign in to continue.',401);
+   const x=new URL(req.url,expectedOrigin(req)).searchParams.get('id'),r=find(u,'employees',x);
+   if(r.id!==u.employee_id&&!team(u,r.id))fail('Photo not found.',404);
+   const image=one('SELECT mime,base64 FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
+   if(!image)fail('Photo not found.',404);
+   res.setHeader('Content-Type',image.mime);res.setHeader('Cache-Control','private, no-store');
+   res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('X-Content-Type-Options','nosniff');
+   res.setHeader('X-Robots-Tag','noindex, nofollow');res.writeHead(200);return res.end(Buffer.from(image.base64,'base64'));
+  }
   if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot});
   if(path==='/api/users'){
    if(!u)fail('Sign in to continue.',401);
@@ -355,6 +379,21 @@ async function api(req,res,path){
  }
  if(req.method!=='POST')fail('Method not allowed.',405);
  if(req.headers.origin!==expectedOrigin(req))fail('Only same-origin requests are accepted.',403);
+ if(path==='/api/employee-photo'){
+  if(!u)fail('Sign in to continue.',401);
+  access(u,'admin');
+  if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
+  const d=await body(req,photoRequestLimit), [current,workspace]=getSession(req);
+  if(!current||current.id!==u.id)fail('Sign in to continue.',401);
+  access(current,'admin');
+  rate(req,'employee-photo',60);
+  tx(()=>{
+   const r=find(current,'employees',d.id);
+   change(current,r,r.status,profiles.putPhoto(current,r,d));
+   run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',current.tenant,id(),current.id,'employees',d.remove===true?'remove-photo':'upload-photo',r.id,now());
+  });
+  return json(res,200,state(current,workspace));
+ }
  const d=await body(req);
  if(path==='/api/login'){
   rate(req,'login',30);const address=em(d.email),secret=d.password;
@@ -365,7 +404,7 @@ async function api(req,res,path){
   const account=lookup();
   const ws=account&&one('SELECT * FROM workspaces WHERE id=?',account.tenant);
   if(!ok||!account||account.id!==initial?.id||account.password!==initial.password||!ws||(!localDemo(req)&&ws.plan==='demo'))fail('Invalid email or password.',401);
-  tx(()=>session(req,res,account));return json(res,200,state(account,ws));
+  tx(()=>session(req,res,account,d.remember===true));return json(res,200,state(account,ws));
  }
  if(path==='/api/logout'){
   run('DELETE FROM sessions WHERE token=?',hash(jar(req).arrow_hr||''));
@@ -404,7 +443,11 @@ async function api(req,res,path){
    return json(res,200,{pack,changes,token});
   }
   let passwordDigest;
-  if(m==='employees'&&a==='invite'){access(u,'admin');passwordDigest=await digestPassword(pass(data.password));}
+  if(m==='employees'&&['invite','set-password'].includes(a)){
+   access(u,'admin');
+   if(a==='set-password'){rate(req,'employee-password',20);profiles.accountToReset(u,find(u,'employees',data.id).id);}
+   passwordDigest=await digestPassword(pass(data.password));
+  }
   const [current,workspace]=getSession(req);
   if(!current||current.id!==u.id)fail('Sign in to continue.',401);
   tx(()=>action(req,res,current,workspace,m,a,data,passwordDigest));
