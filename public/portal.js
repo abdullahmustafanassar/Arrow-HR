@@ -48,6 +48,7 @@ const defs={
  users:accountsUI.defs,
  ...workforceUI.definitions,
  ...reviewUI.definitions,
+ documents:documentUI.definition,
  dashboard:['Overview','نظرة عامة','Your people, operations and latest workspace activity in one place.','فريقك وعملياتك وآخر أنشطة مساحة العمل في مكان واحد.'],
  employees:['Employee records','سجلات الموظفين','A directory for work profiles and organization information.','دليل لملفات العمل والبيانات الإدارية.'],
  attendance:['Check in / out','تسجيل الحضور والانصراف','Clock work sessions and review your browser enrollment.','سجّل جلسات العمل وراجع حالة تسجيل متصفحك.'],
@@ -64,7 +65,7 @@ const defs={
  settings:['Workspace settings','إعدادات مساحة العمل','Control localization, attendance, workweek and default leave policy.','اضبط اللغة والحضور وأيام العمل وسياسة الإجازات الافتراضية.']
 };
 const title=(m)=>L(defs[m][0],defs[m][1]), desc=(m)=>L(defs[m][2],defs[m][3]);
-const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','hierarchy','departments','entities','positions','assignments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','payroll-review','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users','entity-access','access-audit']]];
+const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','documents','hierarchy','departments','entities','positions','assignments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','payroll-review','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users','entity-access','access-audit']]];
 const qp=()=>new URLSearchParams(location.search), moduleFromUrl=()=>Object.hasOwn(defs,qp().get('module'))?qp().get('module'):'dashboard';
 let module=moduleFromUrl(), state=null, authMode=qp().has('trial')?'trial':'login', demo=false, search='', page=1;
 const rows=(m)=>state?.records?.[m]??(m==='vacations'?(state?.records?.leave??[]).filter(x=>x.status==='approved'):m==='salary'?state?.records?.payroll??[]:[]);
@@ -92,7 +93,7 @@ const controls=()=>'<a class="portal-lang" href="'+(arabic?'/portal/':'/portal/a
 const errMsg=(e)=>e?.message||L('Something went wrong.','حدث خطأ.');
 function flash(message,error=false){$('#announcer').textContent=message;const box=document.createElement('div');box.className='toast'+(error?' error':'');box.textContent=message;$('#toasts').append(box);setTimeout(()=>box.remove(),5200)}
 const reviewAllowed=m=>admin()||state?.user?.capabilities?.includes(m)===true;
-const lightweight=m=>m==='employees'||registerUI.has(m)||reviewUI.has(m);
+const lightweight=m=>m==='employees'||m==='documents'||registerUI.has(m)||reviewUI.has(m);
 async function api(path,body){
  if(body&&lightweight(module)&&['login','action','employee-photo'].includes(path))body={...body,view:'directory'};
  const response=await fetch('/api/'+path,body===undefined?{credentials:'same-origin',cache:'no-store'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -100,14 +101,14 @@ async function api(path,body){
  if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
  return out;
 }
-const directoryShell=s=>({directoryOnly:true,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,records:{}});
+const directoryShell=s=>({directoryOnly:true,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,documentPilot:s.documentPilot,records:{}});
 const entityVisible=m=>admin()||({entities:state?.entityAccess?.canViewEntities,positions:state?.entityAccess?.canViewPositions,assignments:state?.entityAccess?.canViewAssignments})[m]===true;
 async function setEntityCapability(s){if(s?.user?.role==='manager'&&typeof s.entityAccess?.canViewEntities!=='boolean'){try{s.entityAccess=await api('legal-entity-access?limit=1')}catch{s.entityAccess=null}}return s}
 async function refresh(target=module){const directory=lightweight(target),s=await setEntityCapability(await api(directory?'session':'state'));state=!s?.user?null:directory?directoryShell(s):s}
 function draw(){
  if(!state?.user){drawAuth();return}
  const u=state.user, company=ws().name||'Arrow HR', name=u.name||u.email||L('User','مستخدم');
- const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='workflow'||elevated()).filter(m=>!['settings','users','recruiting','succession','entity-access'].includes(m)||admin()).filter(m=>!Object.hasOwn(entityUI.definitions,m)||entityVisible(m)).filter(m=>!reviewUI.has(m)||reviewAllowed(m)).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
+ const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='workflow'||elevated()).filter(m=>!['settings','users','recruiting','succession','entity-access'].includes(m)||admin()).filter(m=>!Object.hasOwn(entityUI.definitions,m)||entityVisible(m)).filter(m=>!reviewUI.has(m)||reviewAllowed(m)).filter(m=>m!=='documents'||state.documentPilot).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
  app.innerHTML='<div class="layout" dir="'+(arabic?'rtl':'ltr')+'"><aside class="rail" id="rail"><div class="rail-head">'+word()+'</div><div class="company"><span class="avatar">'+esc(initials(company))+'</span><div><strong>'+esc(company)+'</strong><small class="fine">'+esc(demo?L('Fictional demo workspace','مساحة تجريبية وهمية'):L('Private workspace','مساحة عمل خاصة'))+'</small></div></div><nav class="nav" aria-label="'+esc(L('Modules','الوحدات'))+'">'+nav+'</nav><div class="rail-end">Arrow HR · '+esc(L('Private employee portal','بوابة الموظفين الخاصة'))+'</div></aside><button class="scrim" type="button" data-cmd="nav" aria-label="'+esc(L('Close navigation','إغلاق التنقل'))+'"></button><div class="column"><header class="top"><div class="top-start">'+btn(L('Menu','القائمة'),'nav',{icon:'menu',iconOnly:true,cls:'hamburger icon ghost'})+'<span>'+esc(L('People operations','عمليات الموارد البشرية'))+'</span></div><div class="top-end">'+controls()+'<div class="profile"><span class="avatar">'+esc(initials(name))+'</span><div><strong>'+esc(name)+'</strong><small class="fine">'+esc(({admin:L('Administrator','مدير النظام'),manager:L('Manager','مدير'),employee:L('Employee','موظف')})[role()]||role())+'</small></div></div>'+btn(L('Sign out','تسجيل الخروج'),'logout',{icon:'logout',iconOnly:true,cls:'icon ghost'})+'</div></header><main id="main" class="main">'+screen()+'</main></div></div>';
  if(module==='entity-access'&&admin())entityAccessUI.mount({L,esc,api,flash,arabic,date,dialog,modal,activePath});
  if(Object.hasOwn(entityUI.definitions,module)&&entityVisible(module))entityUI.mount(module,{L,esc,api,flash,arabic,date,field,dialog,modal,entityDepartments:state?.organisation?.departments||[],employeeLabel,admin:admin()});
@@ -115,6 +116,7 @@ function draw(){
  if(module==='workflow'&&elevated())handoffUI.mount({L,esc,api,flash,arabic,admin:admin(),currentPath:activePath()});
  if(module==='users')accountsUI.mount({L,esc,api,doAction,badge,date});
  if(module==='employees')employeeDirectoryUI.mount({uid:uid(),L,esc,api,schema,rowAction});
+ if(module==='documents'&&state.documentPilot)documentUI.mount({L,esc,date,api});
  if(reviewUI.has(module)&&reviewAllowed(module))reviewUI.mount(module,{L,esc,api,date,money});
  if(registerUI.has(module))registerUI.mount(module,{uid:uid(),L,esc,api,schema,rowAction,admin:admin(),entityLabel:registerEntityLabel,saveCsv:csv,flash});
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
@@ -239,6 +241,7 @@ function screen(){
  if(m==='dashboard')return dashboard();
  if(m==='attendance')return attendance();
  if(m==='settings')return settingsPage();
+ if(m==='documents')return documentUI.render({L,esc,heading,card,info,field,allowed:state.documentPilot});
  if(reviewUI.has(m))return reviewUI.render(m,{L,esc,heading,card,info,allowed:reviewAllowed(m)});
  if(registerUI.has(m))return registerUI.render(m,{L,esc,heading,card,field,btn,st});
  if(m==='salary')return heading(m)+(admin()?card(L('Draft calculation','حساب المسودة'),'<form class="form" id="salary-form">'+formFields('salary')+'<p class="fine" id="salary-preview"></p><div class="form-end"><button class="btn primary" type="submit">'+esc(L('Save draft','حفظ المسودة'))+'</button></div></form>'):'')+info(L('These are estimates only. Taxes, mandatory contributions, filings and payments are not processed.','هذه تقديرات فقط. لا تتم معالجة الضرائب أو الاشتراكات الإلزامية أو الإقرارات أو المدفوعات.'),true)+recordCard(m,L('Salary drafts','مسودات الرواتب'),{filter:true});
