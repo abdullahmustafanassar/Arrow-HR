@@ -1,0 +1,1 @@
+{"framework":null,"functions":{"api/hosted.mjs":{"includeFiles":"{*.sql,index.html,*.svg,*.css,app.mjs,talent-ui.mjs,records-ui.mjs,node_modules/@electric-sql/pglite/dist/**}","maxDuration":30}},"rewrites":[{"source":"/","destination":"/api/hosted?arrowPath="},{"source":"/:path*","destination":"/api/hosted?arrowPath=:path*"}]}

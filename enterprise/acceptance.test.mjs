@@ -163,3 +163,24 @@ test('talent review: assignment, progress, role transitions, isolation and devel
   assert.deepEqual(audit.map(e=>e.action),['develop','review','submit','progress','assign']);
  }finally{await app.close();}
 });
+
+test('work profile: self-service phone, HR fields, audit and separate company',async()=>{
+ const app=await start();
+ const req=async(role,person,body)=>await fetch(app.url+'/api/profiles/'+person,{
+ headers:{'x-arrow-demo-role':role,...(body?{'content-type':'application/json'}:{})},
+ ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+ try{
+  let r=await req('emp','emp');assert.equal(r.status,200);assert.equal((await r.json()).version,0);
+  assert.equal((await req('emp','emp',{version:0,department:'Not allowed'})).status,403);
+  assert.equal((await req('mgr','emp',{version:0,phone:'123456'})).status,403);
+  assert.equal((await req('gulf','emp')).status,404);
+  assert.equal((await req('emp','emp',{version:0,phone:'123456'})).status,200);
+  assert.equal((await req('hr','emp',{version:0,department:'Operations'})).status,409);
+  assert.equal((await req('hr','emp',{version:1,department:'Operations',cost_center:'CC-01'})).status,200);
+  const info=await (await req('emp','emp')).json();
+  assert.equal(info.phone,'123456');assert.equal(info.department,'Operations');
+  assert.equal(info.manager,'Omar Saleh');assert.equal(info.events.length,2);
+  const related=await (await req('mgr','emp')).json();assert.equal(related.events.length,0);
+  const other=await (await req('cedar','emp')).json();assert.equal(other.department,null);
+ }finally{await app.close();}
+});

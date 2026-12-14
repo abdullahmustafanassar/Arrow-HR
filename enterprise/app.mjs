@@ -1,3 +1,4 @@
+import {createProfileControls} from './records-ui.mjs';
 import {mountTalent} from './talent-ui.mjs';
 const $=id=>document.getElementById(id);
 const dict={
@@ -49,6 +50,7 @@ async function loadJourneys(){
  }catch(e){if(gen===lifecycleGeneration)note(e.message);}
 }
 function localize(){
+ profile.clear();
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.documentElement.dataset.theme=theme;
  for(const el of document.querySelectorAll('[data-l]'))el.textContent=t(el.dataset.l);
  for(const el of document.querySelectorAll('[data-placeholder]'))el.placeholder=t(el.dataset.placeholder);
@@ -74,7 +76,7 @@ function render(data){
  if([...ent.options].some(i=>i.value===old))ent.value=old;
  $('metrics').replaceChildren(...[[entities.length,'entities'],[people.length,'peoplePage'],[requests.filter(a=>['manager','hr'].includes(a.state)).length,'pending']].map(([n,k])=>{
   const box=el('div',undefined,'metric');box.append(el('strong',new Intl.NumberFormat(lang).format(n)),el('small',t(k)));return box;}));
- const pp=$('people');pp.replaceChildren(...people.map(p=>row([p.name,p.title,p.entity,p.region])));if(!people.length)empty(pp,4);
+ const pp=$('people');pp.replaceChildren(...people.map(p=>row([p.name,p.title,p.entity,p.region,profile.button(p.id)])));if(!people.length)empty(pp,5);
  const rr=$('requests');rr.replaceChildren(...requests.map(a=>{
   const actions=el('div');
   if(a.can_decide)actions.append(button('approve',()=>decision(a,'approve')),button('decline',()=>decision(a,'decline')));
@@ -100,12 +102,13 @@ $('request').addEventListener('submit',async e=>{
  try{await api('/api/leave',{kind:$('kind').value,starts:$('starts').value,ends:$('ends').value});e.target.reset();note(t('sent'));await refresh();}
  catch(err){note(err.message);}finally{b.disabled=false;}
 });
-$('role').addEventListener('change',()=>{cursor=[''];$('entity').value='';$('search').value='';$('history').replaceChildren();if($('dialog').open)$('dialog').close();last=null;$('people').replaceChildren();$('requests').replaceChildren();note('');refresh();void loadJourneys();void loadTalent({reset:true});});
+$('role').addEventListener('change',()=>{profile.clear();cursor=[''];$('entity').value='';$('search').value='';$('history').replaceChildren();if($('dialog').open)$('dialog').close();last=null;$('people').replaceChildren();$('requests').replaceChildren();note('');refresh();void loadJourneys();void loadTalent({reset:true});});
 $('filters').addEventListener('submit',e=>{e.preventDefault();cursor=[''];refresh();});
 $('next').addEventListener('click',()=>{if(next){cursor.push(next);refresh();}});
 $('previous').addEventListener('click',()=>{if(cursor.length>1){cursor.pop();refresh();}});
 $('close').addEventListener('click',()=>$('dialog').close());
 $('language').addEventListener('click',()=>{lang=lang==='en'?'ar':'en';localStorage.setItem('arrow-hr-v2-lang',lang);localize();});
 $('theme').addEventListener('click',()=>{theme=theme==='dark'?'light':'dark';localStorage.setItem('arrow-hr-v2-theme',theme);localize();});
+const profile=createProfileControls({api,el,note,lang:()=>lang});
 const loadTalent=mountTalent({api,el,note,lang:()=>lang});
 localize();await Promise.all([refresh(),loadJourneys(),loadTalent()]);
