@@ -76,7 +76,7 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,has
     state.fixtureGrant=link()===visitor;
     state.invitationExpires=pending&&pending.expires>Date.now()?new Date(pending.expires).toISOString():null;
    }
-   if(u.id===home&&u.tenant==='demo'&&!link())state.canAcceptFixture=true;
+   if(u.id===home&&u.tenant==='demo'){state.canAcceptFixture=!link();state.canUnlinkFixture=link()===visitor;}
    if(u.id===visitor&&u.tenant===targetTenant&&!link())state.canProveFixture=true;
    return state;
   },
@@ -120,6 +120,17 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,has
    run('DELETE FROM sessions WHERE user=?',visitor);
    audit(u,'accept-fixture-invite',u.id);
    audit(active,'activate-fixture-membership',active.id);
+   return this.details(u);
+  },
+  mayUnlink(u){return u.id===home&&u.tenant==='demo'&&link()===visitor;},
+  unlink(u){
+   if(!this.mayUnlink(u))fail('Linked workspace not found.',404);
+   run('DELETE FROM preview_invite WHERE principal=?',home);
+   run('DELETE FROM preview_membership WHERE principal=? AND account=?',home,visitor);
+   // The unlink is not an account disable or credential reset. Preserve tenant records.
+   audit(u,'unlink-fixture',u.id);
+   const destination=account(visitor);
+   if(destination)audit(destination,'unlink-fixture',destination.id);
    return this.details(u);
   },
   reset(p){
