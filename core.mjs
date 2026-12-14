@@ -1,3 +1,4 @@
+import {workspaceAccessSchema,makeWorkspaceAccess} from './workspace-access.mjs';
 import {registerSchema,makeWorkforceRegister} from './workforce-registers.mjs';
 import {attributionSchema,sourceAttribution,reportableSource,displayAttribution} from './entity-attribution.mjs';
 import {entityAccessSchema,makeLegalEntityAccess} from './legal-entity-access.mjs';
@@ -32,7 +33,7 @@ ${entityAccessSchema}
 ${attributionSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
-db.exec(employeeDirectorySchema+registerSchema);
+db.exec(employeeDirectorySchema+registerSchema+workspaceAccessSchema);
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
 const tx=transaction;
 const now=()=>new Date().toISOString(),id=randomUUID,random=()=>randomBytes(32).toString('hex'),hash=x=>createHash('sha256').update(x).digest('hex');
@@ -59,8 +60,9 @@ function dt(v){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d$/.test(v)||!Number.isF
 function trialEnd(){const t=new Date(),day=t.getUTCDate();t.setUTCDate(1);t.setUTCMonth(t.getUTCMonth()+1);t.setUTCDate(Math.min(day,new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate()));return t.toISOString();}
 function access(u,...roles){if(!roles.includes(u.role))fail('Not permitted for this role.',403);}
 const profiles=makeEmployeeProfiles({all,one,run,fail,now});
-const accounts=buildAccounts({all,one,run,fail,access,txt,now});
-function user(u){return u?{id:u.id,email:u.email,name:u.name,role:u.role}:null;}
+const workspaceAccess=makeWorkspaceAccess({all,one,run,fail,access,txt,now,sign,equal});
+const accounts=buildAccounts({all,one,run,fail,access,txt,now,listCapabilities:workspaceAccess.listFor});
+function user(u){return u?{id:u.id,email:u.email,name:u.name,role:u.role,capabilities:workspaceAccess.list(u)}:null;}
 function org(w,u){if(!w)return null;const s=JSON.parse(w.settings);if(u.role!=='admin'){delete s.siteLat;delete s.siteLng;}return {id:w.id,name:w.name,settings:s,trialEnds:w.trial_ends,trialActive:Date.parse(w.trial_ends)>Date.now(),plan:w.plan,demo:w.plan==='demo'};}
 function add(t,m,own,title,status,data,x=id()){const at=now();run('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)',t,m,x,title,status,JSON.stringify(data),own,at,at);return x;}
 function attributedAdd(u,module,title,status,data,start,end=start){
@@ -318,7 +320,11 @@ function action(req,res,u,w,m,a,d,passwordDigest){
  else if(m==='legal-entities'){x=legalEntities.act(u,w,a,d);if(a==='archive-entity')legalEntityAccess.retireForEntity(u,x);}
  else if(m==='workflow')x=enterpriseWorkflows.act(u,a,d);
  else if(m==='organisation')x=organisation.act(u,a,d);
- else if(m==='users'){x=accounts.act(u,a,d);if(a==='deactivate'||a==='set-role')legalEntityAccess.retireForAccount(u,x);}
+ else if(m==='workspace-access')x=workspaceAccess.act(u,a,d);
+ else if(m==='users'){
+  x=accounts.act(u,a,d);
+  if(a==='deactivate'||a==='set-role'){legalEntityAccess.retireForAccount(u,x);workspaceAccess.retire(u,x);}
+ }
  else if(m==='settings'){
   access(u,'admin');
   if(a==='update'){
@@ -337,7 +343,7 @@ function action(req,res,u,w,m,a,d,passwordDigest){
  else if(Object.hasOwn(fields,m))x=edit(u,m,a,d,passwordDigest);
  else fail('Unknown module.',404);
  if(m!=='attendance'||a!=='resolve-exception'||d.approved===true)enterpriseWorkflows.handoff(u,m,a,x);
- run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,m,m==='users'&&a==='set-role'?'set-role:'+d.role:a,x,now());
+ run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,m,m==='users'&&a==='set-role'?'set-role:'+d.role:m==='workspace-access'?a+':'+d.capability:a,x,now());
 }
 function seed(){
  if(!DEMO||one('SELECT id FROM workspaces WHERE id=?','demo'))return;
@@ -420,6 +426,10 @@ async function api(req,res,path){
    return json(res,200,workforceRegister(u,path==='/api/attendance-register'?'attendance':'leave',new URL(req.url,expectedOrigin(req)).searchParams));
   }
   if(path==='/api/employees'){if(!u)fail('Sign in to continue.',401);return json(res,200,employeeDirectory(u,new URL(req.url,expectedOrigin(req)).searchParams));}
+  if(path==='/api/payroll-review'||path==='/api/access-audit'){
+   if(!u)fail('Sign in to continue.',401);
+   return json(res,200,workspaceAccess.report(u,path.slice(5),new URL(req.url,expectedOrigin(req)).searchParams));
+  }
   if(path==='/api/users'){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
