@@ -92,3 +92,41 @@ test('entry point uses a loopback-only noindex UI and a guarded API',async()=>{
   const r=await fetch(app.url+'/api/workspace',{headers:{'x-arrow-demo-role':'emp'}});assert.equal(r.status,200);assert.equal((await r.json()).viewer.name,'Noura Hassan');
  }finally{await app.close();}
 });
+
+test('lifecycle onboarding/offboarding: group assignment, owner-only steps, history and database tenant boundaries',async()=>{
+ const {createJourney,journeys,completeTask}=await import('./lifecycle.mjs');
+ await assert.rejects(createJourney(db,emp,{person:'emp',kind:'onboard'}),is(403));
+ await assert.rejects(createJourney(db,hr,{person:'mgr',kind:'onboard'}),is(404));
+ const a=await createJourney(db,hr,{person:'emp',kind:'onboard'});
+ await assert.rejects(createJourney(db,hr,{person:'emp',kind:'onboard'}),is(409));
+ assert.equal((await journeys(db,emp)).records[0].tasks.length,3);
+ assert.equal((await journeys(db,gulf)).records.length,0);
+ assert.equal((await journeys(db,cedar)).records.length,0);
+ await assert.rejects(completeTask(db,cedar,a.id,'review-policy'),is(404));
+ await assert.rejects(completeTask(db,emp,a.id,'welcome-meeting'),is(404));
+ await completeTask(db,emp,a.id,'review-policy');
+ await completeTask(db,mgr,a.id,'welcome-meeting');
+ await completeTask(db,hr,a.id,'confirm-documents');
+ await assert.rejects(completeTask(db,hr,a.id,'confirm-documents'),is(409));
+ const j=(await journeys(db,hr)).records.find(r=>r.id===a.id);
+ assert.equal(j.tasks.filter(t=>t.completed).length,3);
+ assert.equal(j.events.length,4);
+ assert.ok((await createJourney(db,hr,{person:'emp',kind:'offboard'})).id);
+ await db.transaction(async c=>{await c.query("select set_config('arrow.tenant','cedar',true)");assert.equal((await c.query('select * from lifecycle')).rows.length,0);});
+ await assert.rejects(db.transaction(async c=>{await c.query("select set_config('arrow.tenant','atlas',true)");await c.query('delete from lifecycle_event');}),/permission denied/);
+});
+
+test('a synthetic journey survives disconnect and reopening a persistent local preview database',async()=>{
+ const {mkdtemp,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {createJourney,journeys}=await import('./lifecycle.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'arrow-journey-test-'));
+ try{
+  const writable=await createPreview({dataDir:join(dir,'db')});
+  let j;
+  try{j=await createJourney(writable,hr,{person:'emp',kind:'onboard'});}finally{await writable.close();}
+  const reopened=await createPreview({dataDir:join(dir,'db')});
+  try{assert.equal((await journeys(reopened,emp)).records[0].id,j.id);}finally{await reopened.close();}
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
