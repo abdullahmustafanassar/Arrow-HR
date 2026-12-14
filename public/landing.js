@@ -35,7 +35,8 @@ const modules=[
 ['succession','Succession planning','تخطيط التعاقب الوظيفي','Track nominations and development readiness for key roles.','تابع الترشيحات وخطط التطوير والجاهزية للأدوار الرئيسية.'],
 ['engagement','Engagement polls','استطلاعات الموظفين','Publish internal polls with identified answers restricted to authorised viewers.','انشر استطلاعات داخلية لا يطّلع على إجاباتها المحددة الهوية إلا الأشخاص المخوّلون.'],
 ['users','Users & permissions','المستخدمون والصلاحيات','Review roles and linked employee profiles, and manage account access with an audit trail.','راجع الأدوار وملفات الموظفين المرتبطة وأدر صلاحية الدخول مع سجل للتغييرات.'],
-['country-policy','Country policy settings','إعدادات سياسات الدولة','Preview Egypt’s operating defaults or keep manual settings. Policy versions preserve historical records.','راجع إعدادات مصر التشغيلية أو احتفظ بالإعدادات اليدوية، مع حفظ الإصدارات للسجلات السابقة.']
+['country-policy','Country policy settings','إعدادات سياسات الدولة','Preview Egypt’s operating defaults or keep manual settings. Policy versions preserve historical records.','راجع إعدادات مصر التشغيلية أو احتفظ بالإعدادات اليدوية، مع حفظ الإصدارات للسجلات السابقة.'],
+['workflow','Workflow inbox','صندوق إجراءات العمل','Enable built-in HR handoffs, assign reviewers, and track who moves each task forward.','فعّل إجراءات التسليم المدمجة في الموارد البشرية، وعيّن المراجعين وتابع حالة كل مهمة.']
 ];
 const dialog=$('#preview'),previewImg=$('#previewImage'),screens=[];
 const themePath=(file)=>'/media/'+(root.dataset.theme==='light'?'light/':'')+file+'.webp';
@@ -57,6 +58,74 @@ for(const [file,en,arabic,enDesc,arDesc] of modules){
 }
 updateScreens();
 theme.addEventListener('click',updateScreens);
+// Keep the original module cards and preview dialog; only the browsing layout changes.
+const moduleRail=$('#moduleGrid');
+if(moduleRail&&moduleRail.children.length>1){
+ const cards=[...moduleRail.children], controlBar=el('div','module-slider-controls');
+ const previous=el('button','button ghost module-slider-arrow'),next=el('button','button ghost module-slider-arrow');
+ const counter=el('p','module-slider-counter');
+ const format=new Intl.NumberFormat(ar?'ar-EG':'en');
+ const setBtn=(button,label,arrow)=>{
+  button.type='button';button.setAttribute('aria-controls','moduleGrid');
+  const icon=el('span','module-slider-icon',arrow);icon.setAttribute('aria-hidden','true');
+  button.append(icon,el('span','module-slider-label',label));
+ };
+ setBtn(previous,ar?'السابق':'Previous',ar?'→':'←');
+ setBtn(next,ar?'التالي':'Next',ar?'←':'→');
+ counter.setAttribute('role','status');
+ counter.setAttribute('aria-live','polite');
+ controlBar.append(previous,counter,next);
+ moduleRail.before(controlBar);
+ moduleRail.classList.add('module-slider');
+ moduleRail.setAttribute('role','region');
+ moduleRail.setAttribute('aria-roledescription',ar?'معرض شرائح':'carousel');
+ moduleRail.setAttribute('aria-label',ar?'وحدات مساحة العمل':'Workspace modules');
+ moduleRail.tabIndex=0;
+ const columns=()=>Math.max(1,Number(getComputedStyle(moduleRail).getPropertyValue('--gallery-columns'))||1);
+ const boxStart=r=>ar?r.right:r.left;
+ function firstVisible(){
+  const start=boxStart(moduleRail.getBoundingClientRect());
+  let first=0,closest=Infinity;
+  for(const [i,card] of cards.entries()){
+   const diff=Math.abs(boxStart(card.getBoundingClientRect())-start);
+   if(diff<closest){closest=diff;first=i}
+  }
+  return Math.min(first,Math.max(0,cards.length-columns()));
+ }
+ let target=null,settling;
+ function updateCount(){
+  const first=firstVisible(),span=columns(), end=Math.min(cards.length,first+span);
+  const interval=span===1?format.format(first+1):format.format(first+1)+'–'+format.format(end);
+  const text=ar?'الوحدات '+interval+' من '+format.format(cards.length):'Modules '+interval+' of '+format.format(cards.length);
+  if(counter.textContent!==text)counter.textContent=text;
+  previous.setAttribute('aria-disabled',String(first===0));
+  next.setAttribute('aria-disabled',String(end>=cards.length));
+ }
+ function move(step){
+  const start=target??firstVisible(), max=Math.max(0,cards.length-columns());
+  const after=Math.max(0,Math.min(max,start+step*columns()));
+  if(after===start)return;
+  target=after;
+  clearTimeout(settling);
+  settling=setTimeout(()=>{target=null;updateCount()},420);
+  const delta=boxStart(cards[after].getBoundingClientRect())-boxStart(moduleRail.getBoundingClientRect());
+  moduleRail.scrollBy({left:delta,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ }
+ previous.addEventListener('click',()=>move(-1));
+ next.addEventListener('click',()=>move(1));
+ moduleRail.addEventListener('keydown',event=>{
+  if(event.target!==moduleRail||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+  event.preventDefault();
+  move((event.key==='ArrowRight'?1:-1)*(ar?-1:1));
+ });
+ moduleRail.addEventListener('scroll',()=>{
+  clearTimeout(settling);settling=setTimeout(()=>{target=null;updateCount()},120);
+ },{passive:true});
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{target=null;updateCount()}).observe(moduleRail);
+ else window.addEventListener('resize',updateCount);
+ updateCount();
+}
+
 
 // Enhance the existing enquiry section without duplicating its form or its fallback.
 const demoCard = $('#demo');

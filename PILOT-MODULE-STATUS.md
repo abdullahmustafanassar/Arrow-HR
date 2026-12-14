@@ -15,6 +15,7 @@ The public portal is invitation-only. The gallery uses screenshots from a separa
 | Learning | Course records and progress | Content delivery, certifications and integrations |
 | Succession | Admin-only critical-role nominations and readiness steps | Automatic selection, mobility matching and succession simulations |
 | Analytics | Four role-scoped dashboard charts and attendance reporting | Cross-entity reporting, headcount forecasting and analytics exports |
+| Workflow handoffs | Admin-enabled links from confirmed hires to onboarding, and from approved source records to payroll-readiness reviews | Custom workflow builder, external actions, statutory calculations |
 | Engagement and relations | Identified internal polls and private case intake/review | Anonymous surveys, open-text surveys, recognition and external reporting |
 
 ## Release checks

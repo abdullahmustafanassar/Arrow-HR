@@ -138,3 +138,16 @@ html:has(.demo-modal[open]){overflow:hidden}
 #scenario-slides .scenario-steps{margin-block:.9rem 0;padding-inline-start:1.25rem;color:var(--muted)}
 #scenario-slides .scenario-steps li+li{margin-block-start:.4rem}
 #scenario-slides .scenario-steps li::marker{color:var(--link)}
+
+/* Workspace gallery: same module cards, with a swipeable, keyboard-friendly rail. */
+.module-slider-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.6rem;margin-block:1.55rem .65rem}
+.module-slider-counter{margin:0;text-align:center;color:var(--muted);font-size:.91rem;font-variant-numeric:tabular-nums}
+.module-slider-arrow{display:inline-flex;align-items:center;gap:.4rem;min-block-size:42px;white-space:nowrap;cursor:pointer}
+.module-slider-arrow:last-child .module-slider-icon{order:1}
+.module-slider-arrow[aria-disabled=true]{opacity:.48;cursor:default}
+.module-slider-icon{font-size:1.2em;line-height:1}
+.module-grid.module-slider{--gallery-columns:3;display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:calc((100% - 2rem)/3);overflow-x:auto;scroll-snap-type:inline mandatory;overscroll-behavior-inline:contain;margin-block-start:.15rem;padding-block:.2rem .8rem;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
+.module-slider .module{min-inline-size:0;scroll-snap-align:start}
+.module-slider:focus-visible,.module-slider .media:focus-visible{outline:2px solid var(--link);outline-offset:-3px}
+@media(max-width:850px){.module-grid.module-slider{--gallery-columns:2;grid-auto-columns:calc((100% - 1rem)/2)}}
+@media(max-width:580px){.module-grid.module-slider{--gallery-columns:1;grid-auto-columns:100%}.module-slider-arrow{padding-inline:.7rem}.module-slider-counter{font-size:.83rem}}
