@@ -1,3 +1,4 @@
+import {buildOrganisation} from './organisation.mjs';
 import {listedPacks,lookupPack,manualPack,displayPolicy} from './country-policy.mjs';
 import {buildAccounts} from './accounts.mjs';
 import {workforceModules,mayReadWorkforce,buildWorkforce} from './workflows.mjs';
@@ -15,6 +16,8 @@ CREATE INDEX IF NOT EXISTS records_look ON records(tenant,module,owner);
 CREATE TABLE IF NOT EXISTS audit(tenant TEXT REFERENCES workspaces(id),id TEXT PRIMARY KEY,actor TEXT,module TEXT,action TEXT,target TEXT,at TEXT);
 CREATE TABLE IF NOT EXISTS policy_revisions(seq INTEGER PRIMARY KEY AUTOINCREMENT,tenant TEXT NOT NULL REFERENCES workspaces(id),country TEXT NOT NULL,pack TEXT NOT NULL,actor TEXT,effective_at TEXT NOT NULL,settings TEXT NOT NULL,kind TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS policy_revisions_scope ON policy_revisions(tenant,effective_at,seq);
+CREATE TABLE IF NOT EXISTS org_departments(tenant TEXT NOT NULL REFERENCES workspaces(id),id TEXT NOT NULL,name TEXT NOT NULL,name_key TEXT NOT NULL,code TEXT NOT NULL,code_key TEXT NOT NULL,parent_id TEXT,lead_employee_id TEXT,updated_at TEXT NOT NULL,archived_at TEXT,PRIMARY KEY(tenant,id));
+CREATE INDEX IF NOT EXISTS org_departments_scope ON org_departments(tenant,archived_at,name_key);
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
@@ -50,6 +53,7 @@ function change(u,r,status,data=JSON.parse(r.data),title=r.title){run('UPDATE re
 function find(u,m,v){const r=one('SELECT * FROM records WHERE tenant=? AND module=? AND id=? AND status!=?',u.tenant,m,txt(v,64),'archived');if(!r)fail('Record not found.',404);return r;}
 function team(u,employeeId){if(u.role==='admin')return true;if(u.role!=='manager'||!employeeId)return false;const r=one("SELECT data FROM records WHERE tenant=? AND module='employees' AND id=? AND status!='archived'",u.tenant,employeeId);return !!r&&JSON.parse(r.data).managerId===u.id;}
 function teamUser(u,owner){return u.role==='admin'||team(u,one('SELECT employee_id FROM users WHERE tenant=? AND id=?',u.tenant,owner||'')?.employee_id);}
+const organisation=buildOrganisation({all,one,run,id,now,find,change,txt,fail,access});
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
 function state(u,w){
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
@@ -70,7 +74,7 @@ function state(u,w){
  const workspace=org(w,u);
  const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
  const checkoutMode=open?(recordPolicy(open)||workspace.settings).attendanceMode:null;
- return {user:user(u),workspace,records,settings:workspace.settings,checkoutMode,...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
+ return {user:user(u),workspace,records,settings:workspace.settings,checkoutMode,organisation:organisation.read(u),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
 }
 function rate(req,kind,max){const k=hash(kind+':'+req.socket.remoteAddress),t=Date.now();const r=one('INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET hits=CASE WHEN until<=? THEN 1 ELSE hits+1 END,until=CASE WHEN until<=? THEN excluded.until ELSE until END RETURNING hits',k,1,t+900000,t,t);if(r.hits>max)fail('Too many attempts. Try again later.',429);}
 function jar(req){return Object.fromEntries(String(req.headers.cookie||'').split(';').map(x=>x.trim().split('=',2)).filter(x=>x.length===2));}
@@ -232,11 +236,7 @@ function edit(u,m,a,d,passwordDigest){
   const v=d[k];
   if(v===null||v==='')f[k]='';
   else if(k==='email')f[k]=em(v);
-  else if(m==='employees'&&k==='managerId'){
-   const manager=one("SELECT u.id,u.employee_id FROM users u WHERE u.tenant=? AND u.id=? AND u.role IN ('admin','manager') AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)",u.tenant,txt(v,64));
-   if(!manager||manager.employee_id===d.id)fail('Choose an active manager in this workspace.');
-   f[k]=manager.id;
-  }
+  else if(m==='employees'&&k==='managerId')f[k]=organisation.manager(u,a==='update'?d.id:null,v);
   else if(["hireDate","startDate","date","due","dueDate","expiry"].includes(k))f[k]=dt(v);
   else if(['capacity','progress'].includes(k))f[k]=num(v,0,k==='capacity'?100000:100);
   else if(k==='checklist'&&Array.isArray(v))f[k]=v.slice(0,30).map(x=>txt(x,120));
@@ -250,10 +250,12 @@ function edit(u,m,a,d,passwordDigest){
  }
  const r=find(u,m,d.id);
  if(a==='archive'){
+  if(m==='employees'&&one('SELECT id FROM org_departments WHERE tenant=? AND lead_employee_id=? AND archived_at IS NULL',u.tenant,r.id))fail('Replace this employee as department lead before archiving.',409);
+  if(m==='employees'&&one("SELECT 1 FROM records e JOIN users u ON u.tenant=e.tenant AND u.id=json_extract(e.data,'$.managerId') WHERE e.tenant=? AND e.module='employees' AND e.status!='archived' AND u.employee_id=? LIMIT 1",u.tenant,r.id))fail('Reassign this employee’s direct reports before archiving.',409);
   if(m==='employees'&&one('SELECT u.id FROM users u WHERE u.tenant=? AND u.employee_id=? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
   return change(u,r,'archived');
  }
- if(a==='update')return change(u,r,status(d.status,r.status),{...JSON.parse(r.data),...f},d.title===undefined?r.title:txt(d.title));
+ if(a==='update'){const prior=JSON.parse(r.data);if(m==='employees'&&prior.departmentId&&Object.hasOwn(f,'department')&&f.department!==prior.department)fail('Change managed department assignments in Departments.',409);return change(u,r,status(d.status,r.status),{...prior,...f},d.title===undefined?r.title:txt(d.title));}
  if(a==='invite'&&m==='employees'){
   const address=em(d.email),role=d.role||'employee';
   if(!['manager','employee'].includes(role))fail('Only employee or manager roles may be issued.');
@@ -266,7 +268,8 @@ const workforce=buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
 function action(req,res,u,w,m,a,d,passwordDigest){
  if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
  const s=JSON.parse(w.settings);let x;
- if(m==='users')x=accounts.act(u,a,d);
+ if(m==='organisation')x=organisation.act(u,a,d);
+ else if(m==='users')x=accounts.act(u,a,d);
  else if(m==='settings'){
   access(u,'admin');
   if(a==='update'){

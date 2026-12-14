@@ -4,7 +4,7 @@ The public portal is invitation-only. The gallery uses screenshots from a separa
 
 | Area | In the pilot | Not part of this release |
 | --- | --- | --- |
-| HRIS | Employee records, organisation fields, role-based access | Multi-entity administration, document vault and enterprise retention workflows |
+| HRIS | Employee records, reporting lines, managed departments and role-based access | Multi-entity administration, document vault and enterprise retention workflows |
 | Payroll and expenses | Draft estimates, approval and locking; internal expense claims and decisions | Payouts, statutory reporting, tax or pension engines, payment integrations |
 | Time and leave | Location and browser-enrolment rules, punch register, attendance reports, employee requests, manager approvals | Hardware clocks, shift scheduling and multi-company policy routing |
 | Benefits | Enrollment windows, employee requests, administrator decisions | Carrier integrations, dependent records and life-event eligibility |

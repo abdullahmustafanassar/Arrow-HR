@@ -14,6 +14,8 @@ function el(tag,cls,txt){const v=document.createElement(tag);if(cls)v.className=
 const modules=[
 ['dashboard','People dashboard','لوحة مؤشرات الموارد البشرية','View attendance trends, leave decisions, team breakdowns and recent activity.','تابع اتجاهات الحضور وقرارات الإجازات وتوزيع الموظفين على الأقسام وآخر الأنشطة.'],
 ['employees','Employee records','بيانات الموظفين','Keep employee profiles and team details together.','اجمع ملفات الموظفين وبيانات الفرق في مكان واحد.'],
+['hierarchy','Organisation hierarchy','الهيكل التنظيمي','See how teams report to each other. Administrators can update reporting lines.','اطّلع على التسلسل الإداري للفرق. يمكن لمديري النظام تحديث علاقات الإشراف.'],
+['departments','Departments','الأقسام','Manage departments and assign employees from the same workspace.','أدر الأقسام وعيّن الموظفين فيها من مساحة العمل نفسها.'],
 ['clock','Location and device check-in','الحضور والانصراف','Record punches using company-approved location and browser enrollment rules.','سجّل الحضور والانصراف وفق قواعد المواقع والمتصفحات المعتمدة.'],
 ['attendance','Attendance reports','تقارير الحضور','Review employee punches and attendance records.','راجع أوقات الحضور والانصراف.'],
 ['payroll','Payroll','إدارة الرواتب','Review, approve and lock internal pay estimates. This does not send payments or file taxes.','راجع تقديرات الرواتب الداخلية واعتمدها وأقفلها دون صرف المدفوعات أو تقديم الإقرارات.'],
