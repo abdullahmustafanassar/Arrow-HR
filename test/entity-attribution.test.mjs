@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createCore} from '../core.mjs';
 
-test('time and leave freeze effective-dated entity reporting metadata without widening permissions',async()=>{
+test('time and leave preserve attribution; mixed requests require a separate HR decision',async()=>{
  const db=new DatabaseSync(':memory:');
  db.exec('PRAGMA foreign_keys=ON;');
  const tx=f=>{db.exec('BEGIN IMMEDIATE');try{const r=f();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -77,7 +77,22 @@ test('time and leave freeze effective-dated entity reporting metadata without wi
   assert.equal(leave.find(r=>r.id===entire.id).entityAttribution.country,'GB');
   await legal('update-entity',{id:egypt.entityId,name:'Renamed Entity',code:'UPDATED',country:'EG',activeFrom:today});
   await ok(m,'attendance','resolve-exception',{id:cur.id,approved:true});
-  await ok(m,'leave','approve',{id:crossing.id});
+  const managerQueue=(await read(m,'/api/leave-register?q=Cross-country')).items;
+  const employeeQueue=(await read(e,'/api/leave-register?q=Cross-country')).items;
+  for(const row of [...managerQueue,...employeeQueue]){
+   assert.equal(row.requiresHrReview,true);
+   assert.ok(!Object.hasOwn(row,'entityAttribution'));
+  }
+  assert.equal(managerQueue.length,1);assert.equal(employeeQueue.length,1);
+  assert.equal((await play(m,'leave','approve',{id:crossing.id,requiresHrReview:false}))[0],403);
+  assert.equal((await play(m,'vacations','reject',{id:crossing.id}))[0],403);
+  assert.equal((await play(b,'leave','approve',{id:crossing.id}))[0],404);
+  assert.ok(!(await read(a,'/api/workflow-tasks')).items.some(t=>t.sourceId===crossing.id));
+  assert.equal((await read(a)).records.leave.find(r=>r.id===crossing.id).status,'pending');
+  await ok(m,'leave','approve',{id:entire.id});
+  await ok(a,'leave','approve',{id:crossing.id});
+  assert.equal((await play(a,'leave','approve',{id:crossing.id}))[0],409);
+  assert.equal((await read(a,'/api/workflow-tasks')).items.filter(t=>t.sourceId===crossing.id).length,1);
   // Simulate genuine pre-release pending source, not a newly computed snapshot.
   db.prepare("INSERT INTO records VALUES('demo','attendance','legacy-exception','Old exception','exception-requested',?,'demo-employee',?,?)").run(JSON.stringify({date:today,reason:'legacy'}),today,today);
   await ok(a,'attendance','resolve-exception',{id:'legacy-exception',approved:true});

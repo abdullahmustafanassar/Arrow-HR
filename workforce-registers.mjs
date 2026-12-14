@@ -1,5 +1,5 @@
 import {Buffer} from 'node:buffer';
-import {displayAttribution} from './entity-attribution.mjs';
+import {displayAttribution,holdsLeaveForHr} from './entity-attribution.mjs';
 
 export const registerSchema=`
 CREATE INDEX IF NOT EXISTS workforce_register_created ON records(tenant,module,created DESC,id DESC) WHERE module IN ('attendance','leave') AND status!='archived';
@@ -52,15 +52,16 @@ export function makeWorkforceRegister({all,fail,sign,equal,dt,map}){
    if(!Array.isArray(key)||key.length!==2||key.some(x=>typeof x!=='string'))invalid();
    where.push('(r.created,r.id)<(?,?)');params.push(...key);
   }
-  const found=all(`SELECT r.*${isAdmin?',a.snapshot AS entity_attribution':''}
-   FROM records r ${isAdmin?'LEFT JOIN source_entity_attribution a ON a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id':''}
+  const joined=isAdmin||module==='leave';
+  const found=all(`SELECT r.*${joined?',a.snapshot AS entity_attribution':''}
+   FROM records r ${joined?'LEFT JOIN source_entity_attribution a ON a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id':''}
    WHERE ${where.join(' AND ')} ORDER BY r.created DESC,r.id DESC LIMIT ?`,...params,limit+1);
   const page=found.slice(0,limit),last=page.at(-1);
   const raw=found.length>limit?Buffer.from(JSON.stringify([last.created,last.id])).toString('base64url'):'';
   return {items:page.map(r=>{
    const {data,...item}=map(r);
    const visible=Object.fromEntries(spec.fields.filter(k=>Object.hasOwn(data,k)).map(k=>[k,data[k]]));
-   return {...item,data:visible,own:r.owner===u.id,...(isAdmin?{entityAttribution:displayAttribution(r.entity_attribution)}:{})};
+   return {...item,data:visible,own:r.owner===u.id,...(module==='leave'&&r.status==='pending'&&holdsLeaveForHr(r.entity_attribution)?{requiresHrReview:true}:{}),...(isAdmin?{entityAttribution:displayAttribution(r.entity_attribution)}:{})};
   }),nextCursor:raw?raw+'.'+signature(raw):null};
  };
 }

@@ -2,7 +2,7 @@ import {workspaceSwitchPreview} from './workspace-switch-preview.mjs';
 import {documentSchema,makeDocumentPilot} from './employee-documents.mjs';
 import {workspaceAccessSchema,makeWorkspaceAccess} from './workspace-access.mjs';
 import {registerSchema,makeWorkforceRegister} from './workforce-registers.mjs';
-import {attributionSchema,sourceAttribution,reportableSource,displayAttribution} from './entity-attribution.mjs';
+import {attributionSchema,sourceAttribution,reportableSource,displayAttribution,holdsLeaveForHr} from './entity-attribution.mjs';
 import {entityAccessSchema,makeLegalEntityAccess} from './legal-entity-access.mjs';
 import {employeeDirectorySchema,makeEmployeeDirectory} from './employee-directory.mjs';
 import {entitySchema,makeLegalEntities} from './legal-entities.mjs';
@@ -91,7 +91,7 @@ function state(u,w,req){
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
  const sourceQuery=u.role==='admin'
   ? 'SELECT r.*,a.snapshot AS entity_attribution FROM records r LEFT JOIN source_entity_attribution a ON a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id WHERE r.tenant=? AND r.status!=? ORDER BY r.updated DESC LIMIT 4000'
-  : 'SELECT * FROM records WHERE tenant=? AND status!=? ORDER BY updated DESC LIMIT 4000';
+  : "SELECT r.*,CASE WHEN r.module='leave' AND r.status='pending' AND json_extract(a.snapshot,'$.status')='mixed' THEN 1 ELSE 0 END AS hr_review FROM records r LEFT JOIN source_entity_attribution a ON r.module='leave' AND a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id WHERE r.tenant=? AND r.status!=? ORDER BY r.updated DESC LIMIT 4000";
  for(const r of all(sourceQuery,u.tenant,'archived')){
   if(!Object.hasOwn(records,r.module))continue;
   if(workforceModules.includes(r.module)&&!mayReadWorkforce(u,r,teamUser))continue;
@@ -101,6 +101,10 @@ function state(u,w,req){
    if(['attendance','leave','lifecycle','skills'].includes(r.module)&&r.owner!==u.id&&!teamUser(u,r.owner))continue;
   }
   const item=map(r);
+  if(r.module==='leave'){
+   item.own=r.owner===u.id;
+   if(r.status==='pending'&&(r.hr_review===1||holdsLeaveForHr(r.entity_attribution)))item.requiresHrReview=true;
+  }
   if(u.role==='admin'&&reportableSource(r.module))item.entityAttribution=displayAttribution(r.entity_attribution);
   records[r.module].push(r.module==='employees'?profiles.employee(u,r,item,profileInfo):(workforceModules.includes(r.module)?{...item,own:r.owner===u.id}:item));
  }
@@ -248,6 +252,7 @@ function leave(u,a,d,s){
  if(!['approve','reject'].includes(a))fail('Unsupported leave action.');
  access(u,'admin','manager');if(r.owner===u.id||!teamUser(u,r.owner))fail('A separate authorized approver is required.',403);
  const x=JSON.parse(r.data);
+ if(u.role==='manager'&&holdsLeaveForHr(one("SELECT snapshot FROM source_entity_attribution WHERE tenant=? AND module='leave' AND source_id=?",u.tenant,r.id)?.snapshot))fail('This leave request requires HR review.',403);
  if(a==='approve'&&x.type.toLowerCase().includes('annual')){
   const year=x.start.slice(0,4);
   const used=one("SELECT coalesce(sum(json_extract(data,'$.days')),0) AS n FROM records WHERE tenant=? AND module='leave' AND owner=? AND status='approved' AND substr(json_extract(data,'$.start'),1,4)=? AND lower(json_extract(data,'$.type')) LIKE '%annual%'",u.tenant,r.owner,year).n;

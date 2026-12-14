@@ -1,4 +1,4 @@
-// Reporting metadata only: this module never participates in approvals, permissions or pay.
+// Frozen server-side reporting metadata. Positive mixed-entity evidence can route leave to HR; never computes pay or broadens access.
 export const attributionSchema=`
 CREATE TABLE IF NOT EXISTS source_entity_attribution(
  tenant TEXT NOT NULL REFERENCES workspaces(id), module TEXT NOT NULL CHECK(module IN ('attendance','leave')),
@@ -22,3 +22,5 @@ export function sourceAttribution(tenant,employeeId,start,end,all){
 }
 export const reportableSource=module=>module==='attendance'||module==='leave';
 export const displayAttribution=snapshot=>snapshot?JSON.parse(snapshot):{status:'legacy'};
+
+export const holdsLeaveForHr=snapshot=>displayAttribution(snapshot).status==='mixed';
