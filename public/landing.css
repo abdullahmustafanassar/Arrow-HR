@@ -66,3 +66,5 @@ html:not([dir=rtl]) :is(h1,h2,h3){font-family:ArrowSpace,Manrope,system-ui,sans-
 @media(max-width:430px){#demo-form .demo-step{grid-template-columns:1fr}}
 
 .demo-wrap .demo-card{max-width:800px;margin-inline:auto}
+
+#demo-form[hidden],#demo-email-fallback[hidden]{display:none!important}

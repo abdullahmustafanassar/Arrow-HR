@@ -48,6 +48,15 @@ theme.addEventListener('click',updateScreens);
 
 const demoForm = document.querySelector('#demo-form');
 if (demoForm) {
+  fetch('/api/demo-request',{cache:'no-store'}).then(async response=>{
+    if(response.status!==405)return;
+    const data=await response.json();
+    if(data.code!=='METHOD')return;
+    demoForm.hidden=false;
+    const fallback=document.querySelector('#demo-email-fallback');
+    if(fallback)fallback.hidden=true;
+  }).catch(()=>{});
+
   const isArabic = document.documentElement.lang === 'ar';
   const message = (en, arabic) => isArabic ? arabic : en;
   const steps = [...demoForm.querySelectorAll('.demo-step')];
