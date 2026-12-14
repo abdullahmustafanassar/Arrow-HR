@@ -1,0 +1,27 @@
+# Arrow HR: enterprise module acceptance
+
+This is the implementation checklist for all 12 requested modules. A pilot, review build, or prototype does **not** count as production complete. The public landing header, hero and subscription details are out of scope for this portal branch. The existing unlimited-users offer is not a claim that untested volumes are supported.
+
+| Module | Evidence available now | Needed to close acceptance |
+|---|---|---|
+| Core HR and records | Enterprise entity directory, regulated by workspace membership; pilot employee records. | Add effective-dated employee profiles (contact, emergency contact and job history), reporting lines, positions/job roles, departments and cost centers. Test legal entities and delegated scopes; implement private contracts, IDs, certifications and versioned policy acknowledgements with access audits. |
+| Payroll and compensation | Pilot supports calculation/approval/lock in minor units, not statutory payroll. | Validate base pay, commission, bonus, overtime and deduction rules against approved time; produce restricted payslips; add expense submission, separate approval and reconciled payout handoffs. Country packs or verified providers must cover withholding, pension/social insurance and filings before activation. |
+| Time, attendance and leave | Pilot location and approved-device check-in/out; enterprise two-stage leave and history. | Test shifts crossing midnight/time zones, overtime, outage/correction workflow, accruals, carryover, custom leave, holiday calendars and approved time to payroll. Implement optional clock integrations without requiring biometric collection; validate any provider by jurisdiction. |
+| Benefits | Not implemented. | Plan catalog, dated eligibility and enrollment windows, authorized dependent changes and life events; confirm enrollment and reconciliation with carriers/retirement providers. |
+| Recruiting / ATS | Not implemented. | Requisition and approvals, careers posting with optional supported job boards, candidate stages, consent/retention, interview scheduling, human-reviewed scorecards, talent pool opt-in, offer approval and signed-offer handoff to onboarding. |
+| Onboarding and offboarding | Enterprise checklist with employee, manager and HR owners and completion history. | Editable/versioned templates, preboarding documents, orientation scheduling, equipment requests/returns, exit interviews, confidential departures, provable access revocation and final settlement handoffs. |
+| Employee and manager self-service | Pilot role-based modules; enterprise leave approval, team directory and direct-report reviews. | Employees update allowed profile fields, view balances and eligible payslips; managers see team schedules and approve scoped expenses; test employment transitions and delegated authority. |
+| Performance | This branch: HR assigns a named review cycle and goal, employee records progress and submits a reflection, manager provides feedback, employee completes a development action. | Add cascading OKRs and measurable milestones, recurring team-wide templates, competency scoring, 360 feedback, calibration and merit/promotion recommendations with human decision and appeal. |
+| Learning / LMS | Pilot training academy; this branch can record a development action but it does not enroll anyone in a course. | Course catalog, workshops, assignments, enrollments, content accessibility, deadlines, reminders and expiring credentials; prove completion and report required training gaps. |
+| Talent and succession | This branch connects a manager's review to one employee-owned development action. | Skill taxonomy and evidence, career paths/internal mobility, agreed development plans, critical positions, readiness and restricted succession pipelines. |
+| Analytics and reporting | Enterprise directory/leave visibility; no complete HR analytics layer. | Validate dated headcount and turnover, absence, overtime cost, time-to-hire and training metrics against source ledgers; add permissioned custom reports and small-cohort protections. |
+| Engagement and relations | Not implemented as enterprise workflows. | Surveys with minimum-response thresholds, onboarding/exit feedback, recognition and announcements; separate tightly restricted grievance/disciplinary case workflow with retention, resolution and auditable access. |
+
+## Production gates
+
+- Production identity including tenant-bound session, appropriate MFA/SSO, role lifecycle and support access approval. Never deploy the synthetic role picker.
+- Review PostgreSQL migrations, backups/recovery and observability. Test the complete system with synthetic large-organization datasets and concurrent workloads. Enforce tenant/entity/record scopes on data access, API, exports and each background job.
+- Secure document storage, retention and access logs; translate and test English/Arabic RTL, light/dark and mobile.
+- Payslips and statutory reports need reviewed country calculation fixtures and payroll reconciliation; filing, payout, carrier enrollment and employment services need verified providers, business approval and operating agreements. No product copy should represent them as ready before then.
+
+Benchmark sources: [Deel HRIS](https://www.deel.com/solutions/hris/), [Deel performance management](https://www.deel.com/solutions/engage/performance-reviews/), [Deel Global Payroll](https://www.deel.com/global-payroll/). User-supplied module list is the scope, not evidence that Arrow currently supports those features.

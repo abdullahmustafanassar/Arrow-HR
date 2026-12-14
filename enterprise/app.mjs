@@ -1,3 +1,4 @@
+import {mountTalent} from './talent-ui.mjs';
 const $=id=>document.getElementById(id);
 const dict={
  en:{enterprise:'Enterprise preview',overview:'Overview',directory:'People directory',leave:'Leave and approvals',workspace:'Workspace',role:'Demo role',emp:'Employee',mgr:'Line manager',hr:'Group HR',gulf:'Other manager',cedar:'Separate company · HR',heroLabel:'People operations · Enterprise foundation',hero:'Your workforce, one workspace',intro:'Review a multi-entity directory and test a leave request from submission through two separate approvals. All records are fictional and reset on restart.',org:'Organisation',operations:'Workforce operations',search:'Name or job title',filter:'Filter',name:'Name',job:'Job title',entity:'Legal entity',region:'Region',prev:'Previous',next:'Next page',type:'Leave type',annual:'Annual leave',unpaid:'Unpaid leave',starts:'Start date',ends:'End date',submit:'Submit request',dates:'Dates',state:'State',actions:'Actions',close:'Close',audit:'Decision history',manager:'Line manager review',approved:'Approved',declined:'Declined',withdrawn:'Withdrawn',stageHR:'HR review',approve:'Approve',decline:'Decline',withdraw:'Withdraw',history:'History',empty:'No matching records.',sent:'Request recorded.',updated:'Decision saved.',all:'All legal entities',peoplePage:'People on this page',entities:'Visible legal entities',pending:'Open requests shown',theme:'Switch theme',worker:'Language',error:'The request could not be completed.'},
@@ -54,7 +55,7 @@ function localize(){
  $ ('language').textContent=lang==='en'?'🇪🇬 العربية':'🇺🇸 English';
  $ ('theme').textContent=theme==='dark'?'☀':'☾';$('theme').setAttribute('aria-label',t('theme'));
  $('search').setAttribute('aria-label',t('search'));$('entity').setAttribute('aria-label',t('entity'));
- if(last){render(last);void loadJourneys();}
+ if(last){render(last);void loadJourneys();void loadTalent();}
 }
 async function api(path,body){
  const res=await fetch(path,{headers:{'x-arrow-demo-role':$('role').value,...(body?{'Content-Type':'application/json'}:{})},...(body?{method:'POST',body:JSON.stringify(body)}:{})});
@@ -99,11 +100,12 @@ $('request').addEventListener('submit',async e=>{
  try{await api('/api/leave',{kind:$('kind').value,starts:$('starts').value,ends:$('ends').value});e.target.reset();note(t('sent'));await refresh();}
  catch(err){note(err.message);}finally{b.disabled=false;}
 });
-$('role').addEventListener('change',()=>{cursor=[''];$('entity').value='';$('search').value='';$('history').replaceChildren();if($('dialog').open)$('dialog').close();last=null;$('people').replaceChildren();$('requests').replaceChildren();note('');refresh();void loadJourneys();});
+$('role').addEventListener('change',()=>{cursor=[''];$('entity').value='';$('search').value='';$('history').replaceChildren();if($('dialog').open)$('dialog').close();last=null;$('people').replaceChildren();$('requests').replaceChildren();note('');refresh();void loadJourneys();void loadTalent({reset:true});});
 $('filters').addEventListener('submit',e=>{e.preventDefault();cursor=[''];refresh();});
 $('next').addEventListener('click',()=>{if(next){cursor.push(next);refresh();}});
 $('previous').addEventListener('click',()=>{if(cursor.length>1){cursor.pop();refresh();}});
 $('close').addEventListener('click',()=>$('dialog').close());
 $('language').addEventListener('click',()=>{lang=lang==='en'?'ar':'en';localStorage.setItem('arrow-hr-v2-lang',lang);localize();});
 $('theme').addEventListener('click',()=>{theme=theme==='dark'?'light':'dark';localStorage.setItem('arrow-hr-v2-theme',theme);localize();});
-localize();await Promise.all([refresh(),loadJourneys()]);
+const loadTalent=mountTalent({api,el,note,lang:()=>lang});
+localize();await Promise.all([refresh(),loadJourneys(),loadTalent()]);

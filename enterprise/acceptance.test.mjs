@@ -130,3 +130,36 @@ test('a synthetic journey survives disconnect and reopening a persistent local p
   try{assert.equal((await journeys(reopened,emp)).records[0].id,j.id);}finally{await reopened.close();}
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('talent review: assignment, progress, role transitions, isolation and development history',async()=>{
+ const {start}=await import('./preview.mjs');
+ const app=await start();
+ const request=async(role,path,body)=>{const res=await fetch(app.url+path,{
+  headers:{'x-arrow-demo-role':role,...(body?{'Content-Type':'application/json'}:{})},
+  ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+  return [res.status,await res.json()];
+ };
+ try{
+  const assignment={person:'emp',cycle:'2027 Q1',goal:'Complete synthetic policy training'};
+  assert.equal((await request('emp','/api/talent',assignment))[0],403);
+  const [created,{id}]=await request('hr','/api/talent',assignment);
+  assert.equal(created,201);
+  assert.equal((await request('hr','/api/talent',assignment))[0],409);
+  const p='/api/talent/'+id;
+  assert.equal((await request('cedar',p))[0],404);
+  assert.equal((await request('gulf',p))[0],404);
+  assert.equal((await request('mgr',p,{action:'review',version:1,note:'Not yet'}))[0],403);
+  assert.equal((await request('emp',p,{action:'progress',version:1,progress:101}))[0],400);
+  assert.equal((await request('emp',p,{action:'progress',version:1,progress:40}))[0],200);
+  assert.equal((await request('emp',p,{action:'submit',version:1,progress:80,note:'stale'}))[0],409);
+  assert.equal((await request('emp',p,{action:'submit',version:2,progress:80,note:'Training started'}))[0],200);
+  assert.equal((await request('hr',p,{action:'review',version:3,note:'Not assigned'}))[0],403);
+  assert.equal((await request('mgr',p,{action:'review',version:3,note:'Good progress',development:'Run a team workshop'}))[0],200);
+  assert.equal((await request('emp',p,{action:'develop',version:4}))[0],200);
+  const my=(await request('emp','/api/talent'))[1].reviews[0];
+  assert.equal(my.development_done,true);assert.equal(my.progress,80);assert.equal(my.stage,'complete');
+  assert.equal((await request('cedar','/api/talent'))[1].reviews.length,0);
+  const audit=(await request('hr',p))[1];
+  assert.deepEqual(audit.map(e=>e.action),['develop','review','submit','progress','assign']);
+ }finally{await app.close();}
+});

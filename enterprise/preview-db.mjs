@@ -10,6 +10,9 @@ export async function createPreview({large=false,dataDir}={}){
   if(!(await tx.query("select to_regclass('public.lifecycle') as table_name")).rows[0].table_name){
    await tx.exec((await readFile(new URL('lifecycle.sql',import.meta.url),'utf8')).replace(/^BEGIN;|COMMIT;\s*$/g,''));
   }
+  if(!(await tx.query("select to_regclass('public.talent_review') as table_name")).rows[0].table_name){
+   await tx.exec((await readFile(new URL('talent.sql',import.meta.url),'utf8')).replace(/^BEGIN;|COMMIT;\s*$/g,''));
+  }
  });
  if(large)await db.exec(`insert into person(tenant,id,entity,manager,name,title)
  select 'atlas','staff-'||lpad(n::text,5,'0'),case when n%2=0 then 'eg' else 'ae' end,
