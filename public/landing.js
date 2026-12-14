@@ -46,6 +46,55 @@ for(const [file,en,arabic,enDesc,arDesc] of modules){
 updateScreens();
 theme.addEventListener('click',updateScreens);
 
+// Enhance the existing enquiry section without duplicating its form or its fallback.
+const demoCard = $('#demo');
+if (demoCard?.closest('.demo-wrap') && typeof HTMLDialogElement !== 'undefined' &&
+    typeof HTMLDialogElement.prototype.showModal === 'function') {
+  const demoWrap = demoCard.closest('.demo-wrap');
+  const demoDialog = el('dialog','demo-modal');
+  const demoTitle = demoCard.querySelector('h2');
+  const dismiss = el('button','demo-modal-close','×');
+  let opener = null;
+  demoDialog.id = 'demo';
+  demoTitle.id = 'demo-modal-title';
+  demoTitle.tabIndex = -1;
+  demoDialog.setAttribute('aria-labelledby',demoTitle.id);
+  dismiss.type = 'button';
+  dismiss.setAttribute('aria-label',ar?'إغلاق طلب العرض التوضيحي':'Close demo request');
+  demoCard.removeAttribute('id');
+  demoCard.prepend(dismiss);
+  demoDialog.append(demoCard);
+  demoWrap.replaceWith(demoDialog);
+  function openDemo(trigger) {
+    if (demoDialog.open) return;
+    opener = trigger || null;
+    demoDialog.showModal();
+    demoDialog.scrollTop = 0;
+    demoTitle.focus({preventScroll:true});
+  }
+  for (const link of document.querySelectorAll('a[href="#demo"]')) {
+    link.setAttribute('aria-haspopup','dialog');
+    link.setAttribute('aria-controls','demo');
+    link.addEventListener('click',event=>{
+      if (event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey) return;
+      event.preventDefault();
+      openDemo(link);
+    });
+  }
+  dismiss.addEventListener('click',()=>demoDialog.close());
+  demoDialog.addEventListener('close',()=>{
+    if (location.hash==='#demo') {
+      try {history.replaceState(history.state,'',location.pathname+location.search);} catch {}
+    }
+    if (opener?.isConnected) opener.focus({preventScroll:true});
+    else $('#brand')?.focus({preventScroll:true});
+    opener = null;
+  });
+  function openDemoFromHash(){if(location.hash==='#demo')openDemo(null);}
+  window.addEventListener('hashchange',openDemoFromHash);
+  openDemoFromHash();
+}
+
 const demoForm = document.querySelector('#demo-form');
 if (demoForm) {
   fetch('/api/demo-request',{cache:'no-store'}).then(async response=>{
