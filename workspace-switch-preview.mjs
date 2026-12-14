@@ -1,9 +1,16 @@
-// Local logical-isolation fixture. No invitation, enrolment, or production schema.
-export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,id,now,fail}){
+// Loopback-only membership and invitation fixture. No email or production schema.
+export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,hash,id,now,fail}){
  const home='demo-admin', visitor='switch-preview-visitor', owner='switch-preview-owner';
  const targetTenant='switch-preview-workspace';
  db.exec(`
  CREATE TABLE preview_membership(principal TEXT PRIMARY KEY REFERENCES users(id),account TEXT NOT NULL UNIQUE REFERENCES users(id));
+ CREATE TABLE preview_invite (
+  principal TEXT PRIMARY KEY REFERENCES users(id),
+  account TEXT NOT NULL UNIQUE REFERENCES users(id),
+  issuer TEXT NOT NULL REFERENCES users(id),
+  digest TEXT NOT NULL UNIQUE,
+  expires INTEGER NOT NULL
+ );
  CREATE TABLE preview_context(token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE,principal TEXT NOT NULL REFERENCES users(id));
  CREATE TRIGGER preview_membership_removed AFTER DELETE ON preview_membership BEGIN
   DELETE FROM sessions WHERE token IN (SELECT token FROM preview_context WHERE principal=OLD.principal);
@@ -15,6 +22,16 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,id,
  CREATE TRIGGER preview_principal_disabled AFTER INSERT ON account_disables
  WHEN NEW.user_id='demo-admin' BEGIN
   DELETE FROM sessions WHERE token IN (SELECT token FROM preview_context WHERE principal=NEW.user_id);
+ END;
+ CREATE TRIGGER preview_invite_account_changed AFTER UPDATE OF role,password,tenant,employee_id ON users
+ BEGIN
+  DELETE FROM preview_invite WHERE principal=OLD.id OR account=OLD.id OR issuer=OLD.id;
+  DELETE FROM preview_membership WHERE account=OLD.id;
+ END;
+ CREATE TRIGGER preview_invite_account_disabled AFTER INSERT ON account_disables
+ BEGIN
+  DELETE FROM preview_invite WHERE principal=NEW.user_id OR account=NEW.user_id OR issuer=NEW.user_id;
+  DELETE FROM preview_membership WHERE principal=NEW.user_id OR account=NEW.user_id;
  END;`);
  tx(()=>{
   run('INSERT INTO workspaces VALUES(?,?,?,?,?)',targetTenant,'Harbour Labs (fictional)',JSON.stringify(cfg),'2099-01-01','demo');
@@ -25,6 +42,8 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,id,
   add(targetTenant,'payroll',owner,'Harbour payroll fixture','locked',{net:123},'shared-id');
  });
  const account=x=>one('SELECT * FROM users u WHERE id=? AND NOT EXISTS (SELECT 1 FROM account_disables d WHERE d.tenant=u.tenant AND d.user_id=u.id)',x);
+ const target=()=>{const u=account(visitor);return u?.role==='employee'&&u.tenant===targetTenant?u:null;};
+ const invite=()=>one('SELECT * FROM preview_invite WHERE principal=?',home);
  const link=()=>one('SELECT account FROM preview_membership WHERE principal=?',home)?.account;
  function principal(u,token){
   const p=one('SELECT principal FROM preview_context WHERE token=?',token)?.principal;
@@ -33,7 +52,7 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,id,
  }
  const workspaces=u=>{
   if(u.id!==home&&u.id!==visitor)return [];
-  return all('SELECT id,name FROM workspaces WHERE id IN (?,?) ORDER BY name','demo',link()&&account(visitor)?targetTenant:'demo')
+  return all('SELECT id,name FROM workspaces WHERE id IN (?,?) ORDER BY name','demo',link()&&target()?targetTenant:'demo')
    .map(w=>({...w,active:w.id===u.tenant}));
  };
  const audit=(u,action,target)=>run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,'workspace-membership',action,target,now());
@@ -41,15 +60,39 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,id,
   visitor,
   allowed(u,token){return u.id!==visitor||principal(u,token)===home;},
   control(u){return u.id===owner&&u.tenant===targetTenant&&u.role==='admin';},
-  details(u){return {options:workspaces(u),...(this.control(u)?{fixtureGrant:link()===visitor}: {})};},
-  grant(u,d){
+  details(u){
+   const state={options:workspaces(u)};
+   if(this.control(u)){
+    const pending=invite();
+    state.fixtureGrant=link()===visitor;
+    state.invitationExpires=pending&&pending.expires>Date.now()?new Date(pending.expires).toISOString():null;
+   }
+   if(u.id===home&&u.tenant==='demo'&&!link())state.canAcceptFixture=true;
+   return state;
+  },
+  manage(u,d){
    if(!this.control(u))fail('Not permitted.',403);
-   if(typeof d.grant!=='boolean'||d.confirm!==true||Object.keys(d).some(k=>!['grant','confirm'].includes(k)))fail('Explicit confirmation required.',400);
-   if(d.grant&&(!account(home)||!account(visitor)))fail('Fixture account unavailable.',409);
-   if(d.grant===Boolean(link()))return this.details(u);
-   if(d.grant)run('INSERT INTO preview_membership VALUES(?,?)',home,visitor);
-   else run('DELETE FROM preview_membership WHERE principal=?',home);
-   audit(u,d.grant?'grant-fixture':'revoke-fixture',visitor);
+   if(d.confirm!==true||Object.keys(d).length!==2||!['issue','cancel','revoke'].includes(d.operation))fail('Explicit confirmation required.',400);
+   if(d.operation==='issue'){
+    if(link()||!account(home)||!target())fail('Fixture account unavailable.',409);
+    const token=random(),expires=Date.now()+15*60*1000;
+    run('DELETE FROM preview_invite WHERE principal=?',home);
+    run('INSERT INTO preview_invite VALUES(?,?,?,?,?)',home,visitor,u.id,hash(token),expires);
+    audit(u,'issue-fixture-invite',visitor);
+    return {...this.details(u),code:token};
+   }
+   if(run('DELETE FROM preview_invite WHERE principal=?',home).changes) audit(u,'cancel-fixture-invite',visitor);
+   if(d.operation==='revoke'&&run('DELETE FROM preview_membership WHERE principal=?',home).changes) audit(u,'revoke-fixture',visitor);
+   return this.details(u);
+  },
+  accept(u,d){
+   if(u.id!==home||u.tenant!=='demo'||Object.keys(d).length!==1||typeof d.code!=='string'||!/^[a-f0-9]{64}$/.test(d.code))fail('Invitation unavailable.',404);
+   const row=invite(),active=target(),issuer=row&&account(row.issuer);
+   if(!row||row.expires<=Date.now()||row.account!==visitor||!active||!issuer||!this.control(issuer)||link())fail('Invitation unavailable.',404);
+   if(!run('DELETE FROM preview_invite WHERE principal=? AND digest=? AND expires>?',u.id,hash(d.code),Date.now()).changes)fail('Invitation unavailable.',404);
+   run('INSERT INTO preview_membership VALUES(?,?)',u.id,active.id);
+   audit(u,'accept-fixture-invite',u.id);
+   audit(active,'activate-fixture-membership',active.id);
    return this.details(u);
   },
   reset(p){
@@ -59,7 +102,7 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,id,
    const p=principal(u,oldToken);
    const s=one('SELECT expires FROM sessions WHERE token=? AND user=? AND expires>?',oldToken,u.id,Date.now());
    if(!s||!p)fail('Workspace not found.',404);
-   const next=selector==='demo'?account(home):selector===targetTenant&&link()===visitor?account(visitor):null;
+   const next=selector==='demo'?account(home):selector===targetTenant&&link()===visitor?target():null;
    if(!next||next.tenant!==selector||selector===u.tenant)fail('Workspace not found.',404);
    this.reset(p);
    run('INSERT INTO sessions VALUES(?,?,?)',newToken,next.id,s.expires);
