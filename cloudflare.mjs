@@ -1,3 +1,4 @@
+import {documentLimit} from './employee-documents.mjs';
 import {photoRequestLimit} from './employee-profile.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -13,6 +14,7 @@ const security={
 };
 function safeHeaders(extra={}){return new Headers({...security,...extra})}
 function apiError(status,message){return Response.json({error:message},{status,headers:safeHeaders({'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'})})}
+const fixtureHost=(env,host)=>env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET&&['localhost','127.0.0.1','[::1]'].includes(host);
 let activeHashes=0;
 async function kdf(pass,salt){
  if(activeHashes>=2)throw Object.assign(new Error('Please retry sign-in in a moment.'),{status:503});
@@ -43,9 +45,12 @@ export class HrPilotStore extends DurableObject {
   this.db=db;
   this.storage=storage;
   this.env=env;
-  this.core=createCore({db,transaction:f=>storage.transactionSync(f),hostedPilot:true,
+  const fixture=env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET;
+  this.core=createCore({db,transaction:f=>storage.transactionSync(f),hostedPilot:!fixture,DEMO:fixture,
+   documentsBucket:fixture?env.HR_DOCUMENTS_BUCKET:null,
+   documentsAllowed:req=>fixtureHost(env,new URL('http://'+req.headers.host).hostname),
    inviteHashes:String(env.HR_PILOT_INVITE_HASHES||'').split(',').filter(s=>/^[a-f0-9]{64}$/.test(s)),
-   hashPassword,verifyPassword});
+   hashPassword:fixture?undefined:hashPassword,verifyPassword:fixture?undefined:verifyPassword});
  }
  getDemo(){
   if(!this.demo)this.demo=makeDemoIntake({db:this.db,transaction:f=>this.storage.transactionSync(f),
@@ -103,10 +108,12 @@ export default {
   const url=new URL(request.url), path=url.pathname;
   if(path==='/api/demo-request'||path.startsWith('/api/demo-requests'))
    return env.HR_PILOT.getByName('isolated-demo-inbox-v1').fetch(request);
+  if(path.startsWith('/api/workspace-preview/'))return apiError(404,'Not found.');
+  if((path==='/api/employee-documents'||path.startsWith('/api/employee-documents/'))&&!fixtureHost(env,url.hostname))return apiError(404,'Not found.');
   if(path.startsWith('/api/')){
    const len=Number(request.headers.get('Content-Length'));
-   if(len>(path==='/api/employee-photo'&&request.method==='POST'?photoRequestLimit:24000))return apiError(413,'Request is too large.');
-   return env.HR_PILOT.getByName('isolated-hosted-pilot-v1').fetch(request);
+   if(len>(path==='/api/employee-photo'&&request.method==='POST'?photoRequestLimit:path==='/api/employee-documents'&&request.method==='POST'?documentLimit:24000))return apiError(413,'Request is too large.');
+   return env.HR_PILOT.getByName(fixtureHost(env,url.hostname)?'isolated-document-fixtures-v1':'isolated-hosted-pilot-v1').fetch(request);
   }
   if(!['GET','HEAD'].includes(request.method))return apiError(405,'Method not allowed.');
   if(['/portal','/portal/ar','/ar'].includes(path))return new Response(null,{status:308,headers:safeHeaders({Location:path+'/'+url.search})});
