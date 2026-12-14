@@ -409,7 +409,7 @@ async function command(el){
  if(c.startsWith('workforce:'))return doAction(m,c.slice(10),c==='workforce:request-benefit'?{planId:id}:{id});const record=id?listFor(m).find(x=>x.id===id):null;
  if(c==='theme'){theme=theme==='dark'?'light':'dark';save('theme',theme);themeRoot();draw();$('.top [data-cmd=theme], .auth-top [data-cmd=theme]')?.focus();return}
  if(c==='preview-workspaces'){
-  const {options,fixtureGrant,invitationExpires,canAcceptFixture,canProveFixture}=await api('workspace-preview/memberships');
+  const {options,fixtureGrant,invitationExpires,canAcceptFixture,canProveFixture,canUnlinkFixture}=await api('workspace-preview/memberships');
   const codeField=(id,en,ar)=>'<p><label for="'+id+'">'+esc(L(en,ar))+'</label><input id="'+id+'" dir="ltr" type="text" autocomplete="off" spellcheck="false" maxlength="64"></p>';
   const management=typeof fixtureGrant==='boolean'
    ? '<p>'+esc(L('Invite Lina Morgan as an employee at Harbour Labs.','ادعُ لينا مورغان كموظفة في هاربور لابز.'))+'</p>'+
@@ -426,12 +426,27 @@ async function command(el){
      : options.length?'':'<p>'+esc(L('No linked workspaces.','لا توجد مساحات عمل مرتبطة.'))+'</p>';
   dialog(L('Workspace preview','معاينة مساحات العمل'),
    '<p>'+esc(L('Fictional organisations only.','مؤسسات وهمية فقط.'))+'</p>'+
-   options.map(o=>'<p>'+ (o.active?esc(o.name)+' · '+esc(L('Current','الحالية')):btn(o.name,'preview-switch',{id:o.id,cls:'sm ghost'}))+'</p>').join('')+management);
+   options.map(o=>'<p>'+ (o.active?esc(o.name)+' · '+esc(L('Current','الحالية')):btn(o.name,'preview-switch',{id:o.id,cls:'sm ghost'}))+'</p>').join('')+management+(canUnlinkFixture?btn(L('Unlink other workspace','إلغاء ربط مساحة العمل الأخرى'),'preview-unlink-open',{cls:'sm ghost'}):''));
   return;
  }
- if(['preview-switch','preview-invite','preview-accept','preview-prove'].includes(c)){
+ if(c==='preview-unlink-open'){
+  modal.close();
+  dialog(L('Unlink workspace','إلغاء ربط مساحة العمل'),
+   '<p>'+esc(L('This ends access through the linked account. It does not delete any employee records, or disable either original account.','ينهي هذا الإجراء الوصول عبر الحساب المرتبط. ولا يحذف سجلات الموظفين أو يعطّل أيًّا من الحسابين الأصليين.'))+'</p>'+
+   '<label for="fixture-unlink-password">'+esc(L('Current password','كلمة المرور الحالية'))+'</label><input id="fixture-unlink-password" type="password" autocomplete="current-password" maxlength="128">'+
+   btn(L('Confirm unlink','تأكيد إلغاء الربط'),'preview-unlink',{cls:'sm'}));
+  $('#fixture-unlink-password')?.focus();return;
+ }
+ if(['preview-switch','preview-invite','preview-accept','preview-prove','preview-unlink'].includes(c)){
   el.disabled=true;
   try{
+   if(c==='preview-unlink'){
+    const input=$('#fixture-unlink-password'),password=input?.value;
+    if(!password){input?.focus();throw new Error(L('Enter your current password.','أدخل كلمة المرور الحالية.'));}
+    input.value='';
+    await api('workspace-preview/unlink',{password,confirm:true});
+    modal.close();flash(L('Workspace unlinked.','تم إلغاء ربط مساحة العمل.'));return;
+   }
    if(c==='preview-switch'){await api('workspace-preview/switch',{workspace:id});location.replace(activePath());return;}
    if(c==='preview-accept'||c==='preview-prove'){
     const input=$('#fixture-invite'),code=input?.value.trim().toLowerCase();
