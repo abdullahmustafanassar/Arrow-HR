@@ -36,7 +36,10 @@ const modules=[
 ['engagement','Engagement polls','استطلاعات الموظفين','Publish internal polls with identified answers restricted to authorised viewers.','انشر استطلاعات داخلية لا يطّلع على إجاباتها المحددة الهوية إلا الأشخاص المخوّلون.'],
 ['users','Users & permissions','المستخدمون والصلاحيات','Review roles and linked employee profiles, and manage account access with an audit trail.','راجع الأدوار وملفات الموظفين المرتبطة وأدر صلاحية الدخول مع سجل للتغييرات.'],
 ['country-policy','Country policy settings','إعدادات سياسات الدولة','Preview Egypt’s operating defaults or keep manual settings. Policy versions preserve historical records.','راجع إعدادات مصر التشغيلية أو احتفظ بالإعدادات اليدوية، مع حفظ الإصدارات للسجلات السابقة.'],
-['workflow','Workflow inbox','صندوق إجراءات العمل','Enable built-in HR handoffs, assign reviewers, and track who moves each task forward.','فعّل إجراءات التسليم المدمجة في الموارد البشرية، وعيّن المراجعين وتابع حالة كل مهمة.']
+['workflow','Workflow inbox','صندوق إجراءات العمل','Enable built-in HR handoffs, assign reviewers, and track who moves each task forward.','فعّل إجراءات التسليم المدمجة في الموارد البشرية، وعيّن المراجعين وتابع حالة كل مهمة.'],
+['entities','Legal entities','الكيانات القانونية','Maintain registered entities and their parent relationships within your workspace.','أدر الكيانات المسجلة والعلاقات بينها داخل مساحة العمل.'],
+['positions','Positions','الوظائف التنظيمية','Connect enterprise positions to an entity and an optional department.','اربط الوظائف التنظيمية بكيان قانوني وقسم اختياري.'],
+['assignments','Employment assignments','التعيينات الوظيفية','Plan assignments with effective dates and retain their history.','خطّط للتعيينات بتواريخ سريان واحتفظ بسجلها.']
 ];
 const dialog=$('#preview'),previewImg=$('#previewImage'),screens=[];
 const themePath=(file)=>'/media/'+(root.dataset.theme==='light'?'light/':'')+file+'.webp';
