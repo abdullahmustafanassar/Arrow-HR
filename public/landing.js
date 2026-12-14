@@ -120,3 +120,23 @@ if (demoForm) {
   function responseTooMany(error){return ['429','RATE_LIMITED'].includes(error.message);}
   render(false);
 }
+
+const storyShots = document.querySelectorAll('[data-story-shot]');
+function paintStoryShots(){
+ for(const img of storyShots) img.src=themePath(img.dataset.storyShot);
+}
+if(storyShots.length){paintStoryShots();theme.addEventListener('click',paintStoryShots);}
+const scenarios=document.querySelector('#scenario-slides');
+if(scenarios){
+ const cards=[...scenarios.children],controls=document.querySelector('.carousel-controls'),status=document.querySelector('#scenario-progress');
+ let active=0;
+ function renderScenario(){
+   cards.forEach((card,index)=>{card.hidden=index!==active;});
+   status.textContent=ar ? 'مثال '+(active+1)+' من '+cards.length : 'Example '+(active+1)+' of '+cards.length;
+ }
+ controls.hidden=false;scenarios.dataset.carousel='';
+ for(const button of controls.querySelectorAll('[data-scenario-dir]')) button.addEventListener('click',()=>{
+   active=(active+Number(button.dataset.scenarioDir)+cards.length)%cards.length;renderScenario();
+ });
+ renderScenario();
+}

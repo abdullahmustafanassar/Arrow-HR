@@ -68,3 +68,31 @@ html:not([dir=rtl]) :is(h1,h2,h3){font-family:ArrowSpace,Manrope,system-ui,sans-
 .demo-wrap .demo-card{max-width:800px;margin-inline:auto}
 
 #demo-form[hidden],#demo-email-fallback[hidden]{display:none!important}
+
+/* Public HRIS benefit, adoption and support sections. */
+.story-list{display:grid;gap:clamp(2.5rem,7vw,5.5rem)}
+.story-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:clamp(1rem,4.5vw,4rem)}
+.story-list .story-row:nth-child(even)>figure{grid-column:1;grid-row:1}
+.story-photo{min-width:0;margin:0;color:var(--muted);font-size:.78rem}
+.story-photo img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line);border-radius:1rem}
+.story-photo figcaption{margin-block-start:.45rem}
+.story-photo a{text-decoration:underline;color:var(--link)}
+.demo-scenes .audience-grid{margin-block-start:1.2rem}
+.start-story ol{padding-inline-start:1.5rem}
+.start-story li::marker{color:var(--link);font-weight:700}
+.start-story li h3,.start-story li p{margin-block:.25rem}
+.start-story li p{color:var(--muted);margin-block-end:1rem}
+.faq-secondary{margin-block:1.6rem .6rem}
+@media(max-width:760px){.story-row{grid-template-columns:1fr}.story-list .story-row:nth-child(even)>figure{grid-column:auto;grid-row:auto}}
+.benefits-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.benefit-card{border:1px solid var(--line);border-radius:1.15rem;background:var(--card);padding:clamp(.9rem,2vw,1.45rem);display:flex;flex-direction:column;justify-content:space-between;gap:1rem}
+.benefit-card .lead{font-size:1rem;margin-block-end:1rem}
+.benefit-card h2{font-size:clamp(1.2rem,2.35vw,1.75rem)}
+.onboarding-visual{display:grid;gap:1rem}
+.onboarding-visual figure:last-child img{max-height:210px}
+.faq:has(.faq-heading){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:clamp(1rem,5vw,4rem);align-items:start}
+.carousel-controls:not([hidden]){display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin-block-start:1rem}
+.demo-scenes .audience-grid[data-carousel]{display:block}
+.demo-scenes .audience-grid[data-carousel] article[hidden]{display:none}
+.closing-demo{background:var(--raised)}
+@media(max-width:760px){.benefits-cards,.faq:has(.faq-heading){grid-template-columns:1fr}}
