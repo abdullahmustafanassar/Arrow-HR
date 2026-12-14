@@ -415,6 +415,10 @@ async function api(req,res,path){
    rate(req,'workspace-preview-invitation',60);
    return json(res,200,tx(()=>switcher.manage(current,d)));
   }
+  if(path==='/api/workspace-preview/prove'){
+   rate(req,'workspace-preview-proof',40);
+   return json(res,200,tx(()=>switcher.prove(current,d,hash(jar(req).arrow_hr))));
+  }
   if(path==='/api/workspace-preview/accept'){
    rate(req,'workspace-preview-accept',60);
    return json(res,200,tx(()=>switcher.accept(current,d)));
@@ -490,7 +494,7 @@ async function api(req,res,path){
   const account=lookup();
   const ws=account&&one('SELECT * FROM workspaces WHERE id=?',account.tenant);
   if(!ok||!account||account.id!==initial?.id||account.password!==initial.password||!ws||(!localDemo(req)&&ws.plan==='demo'))fail('Invalid email or password.',401);
-  if(account.id===switcher?.visitor)fail('Invalid email or password.',401);
+  if(switcher&&!switcher.allowsLogin(account))fail('Invalid email or password.',401);
   tx(()=>{
    if(switcher&&account.id==='demo-admin')switcher.reset(account.id);
    session(req,res,account,d.remember===true);
