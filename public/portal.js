@@ -100,7 +100,7 @@ async function api(path,body){
  if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
  return out;
 }
-const directoryShell=s=>({directoryOnly:true,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,records:{}});
+const directoryShell=s=>({directoryOnly:true,workspaceSwitchPreview:s.workspaceSwitchPreview,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,records:{}});
 const entityVisible=m=>admin()||({entities:state?.entityAccess?.canViewEntities,positions:state?.entityAccess?.canViewPositions,assignments:state?.entityAccess?.canViewAssignments})[m]===true;
 async function setEntityCapability(s){if(s?.user?.role==='manager'&&typeof s.entityAccess?.canViewEntities!=='boolean'){try{s.entityAccess=await api('legal-entity-access?limit=1')}catch{s.entityAccess=null}}return s}
 async function refresh(target=module){const directory=lightweight(target),s=await setEntityCapability(await api(directory?'session':'state'));state=!s?.user?null:directory?directoryShell(s):s}
@@ -108,7 +108,7 @@ function draw(){
  if(!state?.user){drawAuth();return}
  const u=state.user, company=ws().name||'Arrow HR', name=u.name||u.email||L('User','مستخدم');
  const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='workflow'||elevated()).filter(m=>!['settings','users','recruiting','succession','entity-access'].includes(m)||admin()).filter(m=>!Object.hasOwn(entityUI.definitions,m)||entityVisible(m)).filter(m=>!reviewUI.has(m)||reviewAllowed(m)).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
- app.innerHTML='<div class="layout" dir="'+(arabic?'rtl':'ltr')+'"><aside class="rail" id="rail"><div class="rail-head">'+word()+'</div><div class="company"><span class="avatar">'+esc(initials(company))+'</span><div><strong>'+esc(company)+'</strong><small class="fine">'+esc(demo?L('Fictional demo workspace','مساحة تجريبية وهمية'):L('Private workspace','مساحة عمل خاصة'))+'</small></div></div><nav class="nav" aria-label="'+esc(L('Modules','الوحدات'))+'">'+nav+'</nav><div class="rail-end">Arrow HR · '+esc(L('Private employee portal','بوابة الموظفين الخاصة'))+'</div></aside><button class="scrim" type="button" data-cmd="nav" aria-label="'+esc(L('Close navigation','إغلاق التنقل'))+'"></button><div class="column"><header class="top"><div class="top-start">'+btn(L('Menu','القائمة'),'nav',{icon:'menu',iconOnly:true,cls:'hamburger icon ghost'})+'<span>'+esc(L('People operations','عمليات الموارد البشرية'))+'</span></div><div class="top-end">'+controls()+'<div class="profile"><span class="avatar">'+esc(initials(name))+'</span><div><strong>'+esc(name)+'</strong><small class="fine">'+esc(({admin:L('Administrator','مدير النظام'),manager:L('Manager','مدير'),employee:L('Employee','موظف')})[role()]||role())+'</small></div></div>'+btn(L('Sign out','تسجيل الخروج'),'logout',{icon:'logout',iconOnly:true,cls:'icon ghost'})+'</div></header><main id="main" class="main">'+screen()+'</main></div></div>';
+ app.innerHTML='<div class="layout" dir="'+(arabic?'rtl':'ltr')+'"><aside class="rail" id="rail"><div class="rail-head">'+word()+'</div><div class="company"><span class="avatar">'+esc(initials(company))+'</span><div><strong>'+esc(company)+'</strong><small class="fine">'+esc(demo?L('Fictional demo workspace','مساحة تجريبية وهمية'):L('Private workspace','مساحة عمل خاصة'))+'</small></div></div><nav class="nav" aria-label="'+esc(L('Modules','الوحدات'))+'">'+nav+'</nav><div class="rail-end">Arrow HR · '+esc(L('Private employee portal','بوابة الموظفين الخاصة'))+'</div></aside><button class="scrim" type="button" data-cmd="nav" aria-label="'+esc(L('Close navigation','إغلاق التنقل'))+'"></button><div class="column"><header class="top"><div class="top-start">'+btn(L('Menu','القائمة'),'nav',{icon:'menu',iconOnly:true,cls:'hamburger icon ghost'})+'<span>'+esc(L('People operations','عمليات الموارد البشرية'))+'</span></div><div class="top-end">'+(state.workspaceSwitchPreview?btn(L('Workspaces','مساحات العمل'),'preview-workspaces',{cls:'sm ghost'}):'')+controls()+'<div class="profile"><span class="avatar">'+esc(initials(name))+'</span><div><strong>'+esc(name)+'</strong><small class="fine">'+esc(({admin:L('Administrator','مدير النظام'),manager:L('Manager','مدير'),employee:L('Employee','موظف')})[role()]||role())+'</small></div></div>'+btn(L('Sign out','تسجيل الخروج'),'logout',{icon:'logout',iconOnly:true,cls:'icon ghost'})+'</div></header><main id="main" class="main">'+screen()+'</main></div></div>';
  if(module==='entity-access'&&admin())entityAccessUI.mount({L,esc,api,flash,arabic,date,dialog,modal,activePath});
  if(Object.hasOwn(entityUI.definitions,module)&&entityVisible(module))entityUI.mount(module,{L,esc,api,flash,arabic,date,field,dialog,modal,entityDepartments:state?.organisation?.departments||[],employeeLabel,admin:admin()});
  if(Object.hasOwn(organisationUI.definitions,module))organisationUI.mount({L,doAction,organisation:state?.organisation});
@@ -408,6 +408,25 @@ async function command(el){
  const [c,m]=el.dataset.cmd.split('@');const id=el.dataset.id;
  if(c.startsWith('workforce:'))return doAction(m,c.slice(10),c==='workforce:request-benefit'?{planId:id}:{id});const record=id?listFor(m).find(x=>x.id===id):null;
  if(c==='theme'){theme=theme==='dark'?'light':'dark';save('theme',theme);themeRoot();draw();$('.top [data-cmd=theme], .auth-top [data-cmd=theme]')?.focus();return}
+ if(c==='preview-workspaces'){
+  const {options,fixtureGrant}=await api('workspace-preview/memberships');
+  dialog(L('Workspace preview','معاينة مساحات العمل'),
+   '<p>'+esc(L('Fictional organisations only.','مؤسسات وهمية فقط.'))+'</p>'+
+   options.map(o=>'<p>'+ (o.active?esc(o.name)+' · '+esc(L('Current','الحالية')):btn(o.name,'preview-switch',{id:o.id,cls:'sm ghost'}))+'</p>').join('')+
+   (typeof fixtureGrant==='boolean'?'<p>'+esc(L('Harbour Labs can grant or revoke Lina’s fixture membership.','يمكن لمؤسسة هاربور لابز منح عضوية لينا التجريبية أو إلغاؤها.'))+'</p>'+
+    btn(fixtureGrant?L('Revoke fixture membership','إلغاء العضوية التجريبية'):L('Grant fixture membership','منح العضوية التجريبية'),'preview-grant',{id:fixtureGrant?'no':'yes'}):
+    options.length?'':'<p>'+esc(L('No linked workspaces.','لا توجد مساحات عمل مرتبطة.'))+'</p>'));
+  return;
+ }
+ if(c==='preview-switch'||c==='preview-grant'){
+  el.disabled=true;
+  try{
+   if(c==='preview-switch'){await api('workspace-preview/switch',{workspace:id});location.replace(activePath());return;}
+   await api('workspace-preview/membership',{grant:id==='yes',confirm:true});
+   modal.close();flash(L('Fixture membership updated.','تم تحديث العضوية التجريبية.'));
+  }catch(e){el.disabled=false;throw e;}
+  return;
+ }
  if(c==='nav'){navToggle();return}
  if(c==='close-dialog'){modal.close();return}
  if(c==='auth-login'||c==='auth-trial'){authMode=c==='auth-login'?'login':'trial';drawAuth();$('#auth-form input')?.focus();return}
