@@ -1,3 +1,4 @@
+import {memoryDocumentBucket} from './employee-documents.mjs';
 import {createServer} from 'node:http';
 import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
@@ -12,7 +13,11 @@ if(DB!==':memory:')mkdirSync(dirname(DB),{recursive:true,mode:0o700});
 const db=new DatabaseSync(DB);
 db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;');
 function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}
-const {api,json,fail,expectedOrigin}=createCore({db,transaction,DEMO,originOverride:process.env.ARROW_HR_ORIGIN});
+const bind=process.env.ARROW_HR_BIND||'127.0.0.1';
+const switchFixture=process.env.ARROW_HR_WORKSPACE_SWITCH_FIXTURE==='1',fixtureDocs=process.env.ARROW_HR_DOCUMENTS_FIXTURE==='1';
+if((switchFixture||fixtureDocs)&&(!DEMO||DB!==':memory:'||!['127.0.0.1','::1'].includes(bind)||process.env.ARROW_HR_ORIGIN))throw new Error('Preview features require a loopback-only, in-memory demo.');
+const {api,json,fail,expectedOrigin}=createCore({db,transaction,DEMO,switchFixture,originOverride:process.env.ARROW_HR_ORIGIN,
+ documentsBucket:fixtureDocs?memoryDocumentBucket():null,documentsAllowed:req=>fixtureDocs&&['127.0.0.1','localhost','[::1]'].includes(new URL(expectedOrigin(req)).hostname)});
 const demoLocation=process.env.ARROW_HR_DEMO_DB||':memory:';
 if(demoLocation!==':memory:')mkdirSync(dirname(demoLocation),{recursive:true,mode:0o700});
 const demoDb=new DatabaseSync(demoLocation);
@@ -57,4 +62,4 @@ export const server=createServer(async(req,res)=>{
   return json(res,e.status||500,{error:e.status?e.message:'Unable to process the request.'});
  }
 });
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))server.listen(Number(process.env.PORT||3000),process.env.ARROW_HR_BIND||'127.0.0.1',()=>console.log('Arrow HR pilot listening on '+server.address().port));
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))server.listen(Number(process.env.PORT||3000),bind,()=>console.log('Arrow HR pilot listening on '+server.address().port));

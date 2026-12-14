@@ -1,0 +1,111 @@
+import {Buffer} from 'node:buffer';
+import {createHash} from 'node:crypto';
+
+export const documentLimit=128*1024;
+const types=['contract','certificate','other'];
+function samplePdf(){
+ const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Count 1 /Kids [3 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+ const text='BT /F1 18 Tf 25 120 Td (Arrow HR - fictional test document) Tj ET\n';
+ objs.push('<< /Length '+text.length+' >>\nstream\n'+text+'endstream');
+ let pdf='%PDF-1.4\n';const offsets=[];
+ for(const [i,o] of objs.entries()){offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';}
+ const xref=pdf.length;pdf+='xref\n0 6\n0000000000 65535 f \n'+offsets.map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+ return Buffer.from(pdf);
+}
+const fixture=samplePdf(),digest=b=>createHash('sha256').update(b).digest('hex'),fixtureHash=digest(fixture);
+export const documentSchema=`
+CREATE TABLE IF NOT EXISTS employee_documents (
+ tenant TEXT NOT NULL, id TEXT NOT NULL, owner TEXT NOT NULL, category TEXT NOT NULL,
+ bytes INTEGER NOT NULL CHECK(bytes>0), state TEXT NOT NULL CHECK(state IN ('reserved','ready')),
+ created TEXT NOT NULL, PRIMARY KEY(tenant,id)
+);
+CREATE INDEX IF NOT EXISTS employee_documents_list ON employee_documents(tenant,owner,created DESC,id DESC) WHERE state='ready';
+CREATE INDEX IF NOT EXISTS employee_documents_workspace ON employee_documents(tenant,created DESC,id DESC) WHERE state='ready';
+`;
+export const memoryDocumentBucket=()=>{
+ const data=new Map();
+ return {async put(key,bytes){data.set(key,Buffer.from(bytes));},async get(key){const b=data.get(key);return b?{size:b.length,arrayBuffer:async()=>Uint8Array.from(b).buffer}:null;},async delete(key){data.delete(key);}};
+};
+export function makeDocumentPilot({bucket,all,one,run,tx,fail,now,id,json,allowed}){
+ const totalCap=5*1024*1024,tenantCap=1024*1024, maxRecords=300, maxTenantRecords=75;
+ const canUse=(req,u,w)=>!!bucket&&w?.plan==='demo'&&Boolean(u?.employee_id)&&allowed(req);
+ const audit=(u,what,target)=>run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,'employee-documents',what,target,now());
+ // Keys never contain a filename, category, personal identifier or an untrusted pathname.
+ const keyOf=r=>'doc-fixtures/'+r.tenant+'/'+r.id+'.pdf';
+ const info=({id,category,bytes,created})=>({id,category,bytes,created});
+ function attachment(res,b,name){
+  res.setHeader('Content-Type','application/pdf');
+  res.setHeader('Content-Disposition','attachment; filename="'+name+'"');
+  res.setHeader('Cache-Control','private, no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('X-Robots-Tag','noindex, nofollow');
+  res.writeHead(200,{'Content-Length':b.length});return res.end(b);
+ }
+ return {canUse,async handle({req,res,u,w,path,query,session,expectedOrigin,rate}){
+  if(!bucket||!allowed(req))fail('Not found.',404);
+  if(!u)fail('Sign in to continue.',401);
+  if(!canUse(req,u,w))fail('Not found.',404);
+  const recheck=()=>{
+   const [fresh,space]=session();
+   if(fresh?.id!==u.id||fresh?.tenant!==u.tenant||!canUse(req,fresh,space))fail('Sign in to continue.',401);
+   return fresh;
+  };
+  if(req.method==='GET'){
+   if(path==='/api/employee-documents'){
+    const family=u.role==='admin'?all("SELECT * FROM employee_documents WHERE tenant=? AND state='ready' ORDER BY created DESC,id DESC LIMIT 75",u.tenant):
+     all("SELECT * FROM employee_documents WHERE tenant=? AND owner=? AND state='ready' ORDER BY created DESC,id DESC LIMIT 75",u.tenant,u.id);
+    return json(res,200,{items:family.map(info),mode:'fictional-only'});
+   }
+   if(path==='/api/employee-documents/fixture')return attachment(res,fixture,'arrow-hr-fictional-example.pdf');
+   if(path==='/api/employee-documents/download'){
+    rate(req,'document-download',75);
+    const x=query.get('id');
+    if(!x||!/^[a-f0-9-]{36}$/.test(x))fail('Document not found.',404);
+    const row=one("SELECT * FROM employee_documents WHERE tenant=? AND id=? AND state='ready'",u.tenant,x);
+    if(!row||(row.owner!==u.id&&u.role!=='admin'))fail('Document not found.',404);
+    const f=await bucket.get(keyOf(row));
+    if(!f||f.size!==row.bytes||f.size!==fixture.length)fail('Document unavailable.',404);
+    const out=Buffer.from(await f.arrayBuffer());
+    if(out.length!==row.bytes||digest(out)!==fixtureHash)fail('Document unavailable.',404);
+    const current=recheck();
+    if(current.role!=='admin'&&row.owner!==current.id)fail('Document not found.',404);
+    tx(()=>audit(current,'download',row.id));
+    return attachment(res,out,'arrow-hr-fictional-'+row.id+'.pdf');
+   }
+   fail('Not found.',404);
+  }
+  if(req.method!=='POST'||path!=='/api/employee-documents')fail('Method not allowed.',405);
+  if(req.headers.origin!==expectedOrigin)fail('Only same-origin requests are accepted.',403);
+  rate(req,'document-upload',30);
+  if(req.headers['content-type']!=='application/pdf')fail('Use the supplied fictional PDF.',415);
+  const category=query.get('category');
+  if(!types.includes(category))fail('Choose a document category.');
+  let length=0;const parts=[];
+  for await(const chunk of req){
+   length+=chunk.length;
+   if(length>documentLimit)fail('File exceeds the upload limit.',413);
+   parts.push(chunk);
+  }
+  const bytes=Buffer.concat(parts);
+  if(bytes.length!==fixture.length||digest(bytes)!==fixtureHash)fail('This pilot accepts only the supplied fictional PDF.',422);
+  const current=recheck(), r={tenant:current.tenant,id:id(),owner:current.id,category,bytes:length,created:now()};
+  tx(()=>{
+   const totals=one('SELECT count(*) AS n,coalesce(sum(bytes),0) AS used FROM employee_documents');
+   const org=one('SELECT count(*) AS n,coalesce(sum(bytes),0) AS used FROM employee_documents WHERE tenant=?',current.tenant);
+   if(totals.n>=maxRecords||totals.used+length>totalCap||org.n>=maxTenantRecords||org.used+length>tenantCap)fail('Pilot storage limit reached.',409);
+   run("INSERT INTO employee_documents VALUES(?,?,?,?,?,'reserved',?)",r.tenant,r.id,r.owner,r.category,r.bytes,r.created);
+  });
+  try{
+   await bucket.put(keyOf(r),bytes,{httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}});
+   const fresh=recheck();
+   tx(()=>{run("UPDATE employee_documents SET state='ready' WHERE tenant=? AND id=?",r.tenant,r.id);audit(fresh,'upload',r.id);});
+  }catch(err){
+   let removed=false;try{await bucket.delete(keyOf(r));removed=true;}catch{}
+   // If deletion cannot be verified, the reservation remains charged and invisible.
+   if(removed)tx(()=>run("DELETE FROM employee_documents WHERE tenant=? AND id=? AND state='reserved'",r.tenant,r.id));
+   if(err.status)throw err;
+   fail('Storage unavailable; nothing was published.',503);
+  }
+  return json(res,201,info(r));
+ }};
+}
