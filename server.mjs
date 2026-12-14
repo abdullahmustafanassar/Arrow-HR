@@ -1,3 +1,4 @@
+import {memoryDocumentBucket} from './employee-documents.mjs';
 import {createServer} from 'node:http';
 import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
@@ -12,7 +13,9 @@ if(DB!==':memory:')mkdirSync(dirname(DB),{recursive:true,mode:0o700});
 const db=new DatabaseSync(DB);
 db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;');
 function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}
-const {api,json,fail,expectedOrigin}=createCore({db,transaction,DEMO,originOverride:process.env.ARROW_HR_ORIGIN});
+const fixtureDocs=DEMO&&DB===':memory:'&&process.env.ARROW_HR_DOCUMENTS_FIXTURE==='1';
+const {api,json,fail,expectedOrigin}=createCore({db,transaction,DEMO,originOverride:process.env.ARROW_HR_ORIGIN,
+ documentsBucket:fixtureDocs?memoryDocumentBucket():null,documentsAllowed:req=>fixtureDocs&&/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host||'')});
 const demoLocation=process.env.ARROW_HR_DEMO_DB||':memory:';
 if(demoLocation!==':memory:')mkdirSync(dirname(demoLocation),{recursive:true,mode:0o700});
 const demoDb=new DatabaseSync(demoLocation);

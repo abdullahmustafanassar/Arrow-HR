@@ -1,3 +1,4 @@
+import {documentSchema,makeDocumentPilot} from './employee-documents.mjs';
 import {workspaceAccessSchema,makeWorkspaceAccess} from './workspace-access.mjs';
 import {registerSchema,makeWorkforceRegister} from './workforce-registers.mjs';
 import {attributionSchema,sourceAttribution,reportableSource,displayAttribution} from './entity-attribution.mjs';
@@ -12,7 +13,7 @@ import {buildAccounts} from './accounts.mjs';
 import {workforceModules,mayReadWorkforce,buildWorkforce} from './workflows.mjs';
 import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
-export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword}){
+export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword,documentsBucket,documentsAllowed=()=>false}){
 db.exec(`
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT,settings TEXT,trial_ends TEXT,plan TEXT);
@@ -33,7 +34,7 @@ ${entityAccessSchema}
 ${attributionSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
-db.exec(employeeDirectorySchema+registerSchema+workspaceAccessSchema);
+db.exec(employeeDirectorySchema+registerSchema+workspaceAccessSchema+(documentsBucket?documentSchema:''));
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
 const tx=transaction;
 const now=()=>new Date().toISOString(),id=randomUUID,random=()=>randomBytes(32).toString('hex'),hash=x=>createHash('sha256').update(x).digest('hex');
@@ -83,7 +84,7 @@ function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.
 const directoryShell=(u,w)=>({directoryOnly:true,user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),records:{}});
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
 const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map});
-function state(u,w){
+function state(u,w,req){
  const profileInfo=profiles.metadata(u);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
  const sourceQuery=u.role==='admin'
@@ -108,7 +109,7 @@ function state(u,w){
  const workspace=org(w,u);
  const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
  const checkoutMode=open?(recordPolicy(open)||workspace.settings).attendanceMode:null;
- return {user:user(u),workspace,records,settings:workspace.settings,checkoutMode,organisation:organisation.read(u),entityAccess:legalEntityAccess.capabilities(u,w),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
+ return {user:user(u),workspace,records,documentPilot:!!req&&documentPilot.canUse(req,u,w),settings:workspace.settings,checkoutMode,organisation:organisation.read(u),entityAccess:legalEntityAccess.capabilities(u,w),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
 }
 function rate(req,kind,max){const k=hash(kind+':'+req.socket.remoteAddress),t=Date.now();const r=one('INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET hits=CASE WHEN until<=? THEN 1 ELSE hits+1 END,until=CASE WHEN until<=? THEN excluded.until ELSE until END RETURNING hits',k,1,t+900000,t,t);if(r.hits>max)fail('Too many attempts. Try again later.',429);}
 function jar(req){return Object.fromEntries(String(req.headers.cookie||'').split(';').map(x=>x.trim().split('=',2)).filter(x=>x.length===2));}
@@ -397,8 +398,12 @@ function expectedOrigin(req){
  if(!req.headers.host||!/^([\w.-]+|\[[\da-f:]+\])(?::\d+)?$/i.test(req.headers.host))fail('Invalid Host.',400);
  return (req.socket.encrypted?'https://':'http://')+req.headers.host;
 }
+const documentPilot=makeDocumentPilot({bucket:documentsBucket,all,one,run,tx,fail,now,id,json,allowed:documentsAllowed});
 async function api(req,res,path){
  const [u,w]=getSession(req);
+ if(path==='/api/employee-documents'||path.startsWith('/api/employee-documents/')){
+  return documentPilot.handle({req,res,u,w,path,query:new URL(req.url,expectedOrigin(req)).searchParams,session:()=>getSession(req),expectedOrigin:expectedOrigin(req),rate});
+ }
  if(req.method==='GET'){
   if(path==='/api/employee-photo'){
    if(!u)fail('Sign in to continue.',401);
@@ -410,7 +415,7 @@ async function api(req,res,path){
    res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('X-Content-Type-Options','nosniff');
    res.setHeader('X-Robots-Tag','noindex, nofollow');res.writeHead(200);return res.end(Buffer.from(image.base64,'base64'));
   }
-  if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot,...(u?{entityAccess:legalEntityAccess.capabilities(u,w)}:{})});
+  if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot,documentPilot:documentPilot.canUse(req,u,w),...(u?{entityAccess:legalEntityAccess.capabilities(u,w)}:{})});
   if(path==='/api/legal-entities'||path==='/api/legal-entity-access'){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
@@ -435,7 +440,7 @@ async function api(req,res,path){
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
    return json(res,200,accounts.list(u,{page:search.has('page')?Number(search.get('page')):1,q:search.get('q')??''}));
   }
-  if(path==='/api/state'){if(!u)fail('Sign in to continue.',401);return json(res,200,state(u,w));}
+  if(path==='/api/state'){if(!u)fail('Sign in to continue.',401);return json(res,200,state(u,w,req));}
   return json(res,404,{error:'Not found.'});
  }
  if(req.method!=='POST')fail('Method not allowed.',405);
