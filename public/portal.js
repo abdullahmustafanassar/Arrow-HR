@@ -90,8 +90,9 @@ const info=(text,warn=false)=>'<p class="note'+(warn?' warn':'')+'">'+icon('info
 const controls=()=>'<a class="portal-lang" href="'+(arabic?'/portal/':'/portal/ar/')+esc(location.search)+'" lang="'+(arabic?'en':'ar')+'" hreflang="'+(arabic?'en':'ar')+'" dir="'+(arabic?'ltr':'rtl')+'" aria-label="'+(arabic?'Switch to English':'التبديل إلى العربية')+'"><img src="/assets/flags/'+(arabic?'us':'eg')+'.svg" alt="" width="28" height="21"></a>'+btn(theme==='dark'?L('Use light theme','استخدم الوضع الفاتح'):L('Use dark theme','استخدم الوضع الداكن'),'theme',{icon:theme==='dark'?'sun':'moon',iconOnly:true,cls:'icon ghost portal-theme'});
 const errMsg=(e)=>e?.message||L('Something went wrong.','حدث خطأ.');
 function flash(message,error=false){$('#announcer').textContent=message;const box=document.createElement('div');box.className='toast'+(error?' error':'');box.textContent=message;$('#toasts').append(box);setTimeout(()=>box.remove(),5200)}
+const lightweight=m=>m==='employees'||registerUI.has(m);
 async function api(path,body){
- if(body&&module==='employees'&&['login','action','employee-photo'].includes(path))body={...body,view:'directory'};
+ if(body&&lightweight(module)&&['login','action','employee-photo'].includes(path))body={...body,view:'directory'};
  const response=await fetch('/api/'+path,body===undefined?{credentials:'same-origin',cache:'no-store'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const out=await response.json().catch(()=>({}));
  if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
@@ -100,7 +101,7 @@ async function api(path,body){
 const directoryShell=s=>({directoryOnly:true,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,records:{}});
 const entityVisible=m=>admin()||({entities:state?.entityAccess?.canViewEntities,positions:state?.entityAccess?.canViewPositions,assignments:state?.entityAccess?.canViewAssignments})[m]===true;
 async function setEntityCapability(s){if(s?.user?.role==='manager'&&typeof s.entityAccess?.canViewEntities!=='boolean'){try{s.entityAccess=await api('legal-entity-access?limit=1')}catch{s.entityAccess=null}}return s}
-async function refresh(target=module){const directory=target==='employees',s=await setEntityCapability(await api(directory?'session':'state'));state=!s?.user?null:directory?directoryShell(s):s}
+async function refresh(target=module){const directory=lightweight(target),s=await setEntityCapability(await api(directory?'session':'state'));state=!s?.user?null:directory?directoryShell(s):s}
 function draw(){
  if(!state?.user){drawAuth();return}
  const u=state.user, company=ws().name||'Arrow HR', name=u.name||u.email||L('User','مستخدم');
@@ -112,6 +113,7 @@ function draw(){
  if(module==='workflow'&&elevated())handoffUI.mount({L,esc,api,flash,arabic,admin:admin(),currentPath:activePath()});
  if(module==='users')accountsUI.mount({L,esc,api,doAction,badge,date});
  if(module==='employees')employeeDirectoryUI.mount({uid:uid(),L,esc,api,schema,rowAction});
+ if(registerUI.has(module))registerUI.mount(module,{uid:uid(),L,esc,api,schema,rowAction,admin:admin(),entityLabel:registerEntityLabel,saveCsv:csv,flash});
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
 }
 let hostedInvite=false;
@@ -136,7 +138,7 @@ const schemas={
  employees:[col('Employee','الموظف',r=>'<span class="person">'+employeeUI.avatar(r,{esc,initials,arabic})+'<span><span class="row-name">'+esc(employeeLabel(r))+'</span>'+(v(r,'email')?'<span class="cell-sub"><bdi>'+esc(v(r,'email'))+'</bdi></span>':'')+'</span></span>'),col('Department','القسم',r=>quote(v(r,'department'))),col('Role / title','المسمى الوظيفي',r=>quote(v(r,'position','role','jobTitle'))),col('Site','الموقع',r=>quote(v(r,'location','site'))),col('Start date','تاريخ البدء',r=>date(v(r,'startDate','hireDate'))),common],
  reports:[col('Employee','الموظف',r=>mainName(r)),col('Work date','تاريخ العمل',r=>date(v(r,'date')||r.createdAt)),col('In','دخول',r=>esc(clockTime(v(r,'checkIn')))),col('Out','خروج',r=>esc(clockTime(v(r,'checkOut')))),col('Worked','مدة العمل',r=>esc(minutes(v(r,'workedMinutes')))),col('Verification','التحقق',r=>quote(v(r,'verification','reason'))),common],
  payroll:[col('Payroll record','قيد الراتب',r=>mainName(r,v(r,'employeeName','period'))),col('Period','الفترة',r=>quote(v(r,'period'))),col('Base','الأساسي',r=>money(v(r,'base'),v(r,'currency'))),col('Allowances','البدلات',r=>money(v(r,'allowances'),v(r,'currency'))),col('Deductions','الاستقطاعات',r=>money(v(r,'deductions'),v(r,'currency'))),col('Estimate','التقدير',r=>money(v(r,'net','total','netPay'),v(r,'currency'))),common],
- leave:[col('Request','الطلب',r=>mainName(r,v(r,'employeeName','type'))),col('From','من',r=>date(v(r,'start','startDate'))),col('Until','إلى',r=>date(v(r,'end','endDate'))),col('Days','الأيام',r=>quote(v(r,'days'))),col('Type','النوع',r=>quote(v(r,'type'))),common],
+ leave:[col('Request','الطلب',r=>mainName(r,v(r,'employeeName','employee','type'))),col('From','من',r=>date(v(r,'start','startDate'))),col('Until','إلى',r=>date(v(r,'end','endDate'))),col('Days','الأيام',r=>quote(v(r,'days'))),col('Type','النوع',r=>quote(v(r,'type'))),common],
  academy:[col('Course','الدورة',r=>mainName(r)),col('Category','الفئة',r=>quote(v(r,'category','track'))),col('Duration','المدة',r=>quote(v(r,'duration'))),common],
  events:[col('Event','الفعالية',r=>mainName(r)),col('Date','التاريخ',r=>date(v(r,'date','startDate'))),col('Location','الموقع',r=>quote(v(r,'location','venue'))),common],
  lifecycle:[col('Milestone','المرحلة',r=>mainName(r)),col('Employee','الموظف',r=>quote(v(r,'employee','employeeName'))),col('Stage','الفئة',r=>quote(v(r,'stage'))),col('Due date','الموعد',r=>date(v(r,'dueDate','due'))),common],
@@ -146,14 +148,14 @@ const schemas={
 };
 const schema=(m)=>schemas[m]||schemas[m==='attendance'?'reports':m==='salary'?'payroll':m==='vacations'?'leave':'employees'];
 const editable=['employees','academy','events','lifecycle','projects','skills'];
-const listFor=(m)=>m==='employees'?employeeDirectoryUI.items():rows(m==='reports'?'attendance':m);
+const listFor=(m)=>m==='employees'?employeeDirectoryUI.items():registerUI.has(m)?registerUI.items(m):rows(m);
 const searchable=(r)=>[r.title,r.status,...Object.values(r.data||{})].filter(x=>typeof x==='string'||typeof x==='number').join(' ').toLocaleLowerCase();
 const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
  if(editable.includes(m)&&admin())b+=btn(L('Edit','تعديل'),'edit@'+m,{id:r.id,cls:'sm'});
  if(m==='employees'&&admin()&&!r.data?.hasAccount)b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
  if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested')b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
- if(m==='leave'&&elevated()&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
+ if(m==='leave'&&elevated()&&!r.own&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
  if((m==='payroll'||m==='salary')&&admin()&&r.status==='draft')b+=btn(L('Approve','اعتماد'),'approve@payroll',{id:r.id,cls:'sm'});
  if((m==='payroll'||m==='salary')&&admin()&&r.status==='approved')b+=btn(L('Lock','إقفال'),'lock@payroll',{id:r.id,cls:'sm'});
  if(m==='devices'&&admin()&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve-device@attendance',{id:r.id,cls:'sm'});
@@ -221,6 +223,7 @@ function attendance(){
  const policy=cfg(), onsite=policy.attendanceMode==='onsite', required=Boolean(policy.deviceRequired), current=rows('attendance');
  return heading('attendance',btn(L('Request an exception','طلب استثناء'),'create@exceptions',{icon:'add'}))+'<section class="hero"><div><p class="eyebrow">'+esc(L('Time clock','ساعة الحضور'))+'</p><h2>'+esc(L('Record a work session','سجّل جلسة عمل'))+'</h2><p>'+esc(onsite?L('The system checks location only when you punch, using this site’s configured boundary.','يتحقق النظام من الموقع فقط عند التسجيل وباستخدام نطاق موقع العمل المحدد.'):L('The current workspace policy allows regular browser check-in and check-out.','تسمح سياسة مساحة العمل الحالية بتسجيل الحضور والانصراف من المتصفح.'))+'</p></div><div class="actions">'+btn(L('Check in','تسجيل الحضور'),'check-in@attendance',{icon:'attendance',cls:'primary'})+btn(L('Check out','تسجيل الانصراف'),'check-out@attendance',{icon:'logout'})+'</div></section><div class="cols">'+card(L('Attendance policy','سياسة الحضور'),detail([[L('Mode','الوضع'),onsite?L('On-site boundary','نطاق موقع العمل'):L('Flexible','مرن')],[L('Site','الموقع'),policy.siteName||'—'],[L('Approved browser required','يلزم متصفح معتمد'),required?L('Yes','نعم'):L('No','لا')],[L('Recorded sessions','الحركات المسجلة'),current.length]]))+card(L('Browser enrollment','تسجيل المتصفح'),'<p class="muted" style="margin-block-end:11px">'+esc(L('Approval is tied to this browser profile, not an immutable hardware ID. Clearing cookies can require re-enrollment.','يرتبط الاعتماد بهذا المتصفح وليس بمعرّف عتاد دائم. قد يتطلب حذف ملفات الارتباط تسجيلًا جديدًا.'))+'</p>'+btn(L('Enroll this browser','سجّل هذا المتصفح'),'create@devices',{icon:'add'}))+'</div>'+recordCard('devices',L('Device requests','طلبات المتصفحات'),{max:6})+recordCard('attendance',L('Recent attendance','حركات الحضور الأخيرة'),{max:6,right:aBtn(L('Open report','فتح التقرير'),'reports','sm')});
 }
+const registerEntityLabel=value=>value?.status==='attributed'?[value.name,value.code,value.country].filter(Boolean).join(' · '):value?.status==='legacy'?L('Not recorded','غير مسجّل'):L('Assignment needs review','التعيين يحتاج إلى مراجعة');
 function screen(){
  const m=module;
  if(m==='employees')return employeeDirectoryUI.render({L,esc,heading,card,admin:admin(),btn});
@@ -233,10 +236,9 @@ function screen(){
  if(m==='dashboard')return dashboard();
  if(m==='attendance')return attendance();
  if(m==='settings')return settingsPage();
- if(m==='reports')return heading(m,btn(L('Export CSV','تصدير CSV'),'export@reports',{icon:'reports'}))+recordCard(m,L('Attendance register','سجل الحضور'),{filter:true});
+ if(registerUI.has(m))return registerUI.render(m,{L,esc,heading,card,field,btn,st});
  if(m==='salary')return heading(m)+(admin()?card(L('Draft calculation','حساب المسودة'),'<form class="form" id="salary-form">'+formFields('salary')+'<p class="fine" id="salary-preview"></p><div class="form-end"><button class="btn primary" type="submit">'+esc(L('Save draft','حفظ المسودة'))+'</button></div></form>'):'')+info(L('These are estimates only. Taxes, mandatory contributions, filings and payments are not processed.','هذه تقديرات فقط. لا تتم معالجة الضرائب أو الاشتراكات الإلزامية أو الإقرارات أو المدفوعات.'),true)+recordCard(m,L('Salary drafts','مسودات الرواتب'),{filter:true});
  if(m==='payroll')return heading(m,(admin()?aBtn(L('Create a salary draft','إنشاء مسودة راتب'),'salary','primary'):'')+btn(L('Export CSV','تصدير CSV'),'export@payroll',{icon:'reports'}))+info(L('Approval and locking are internal workflow steps; neither pays employees nor files taxes.','الاعتماد والإقفال إجراءان داخليان ولا يترتب عليهما صرف الرواتب أو تقديم الإقرارات.'),true)+recordCard(m,L('Payroll drafts and runs','مسيرات الرواتب والمسودات'),{filter:true});
- if(m==='leave')return heading(m,btn(L('New request','طلب جديد'),'create@leave',{icon:'add',cls:'primary'}))+recordCard(m,L('Request register','سجل الطلبات'),{filter:true});
  if(m==='vacations')return heading(m)+'<div class="stats">'+stat(rows('vacations').length,L('Approved requests','الطلبات المعتمدة'),'leave')+stat(rows('vacations').reduce((s,r)=>s+(Number(v(r,'days'))||0),0),L('Approved days shown','أيام الإجازات المعتمدة المعروضة'),'vacations')+stat(cfg().leaveDays??'—',L('Default days per year','الأيام الافتراضية سنويًا'),'settings')+'</div>'+info(L('The company default is not an individual entitlement or a statutory balance.','الافتراضي الخاص بالشركة ليس استحقاقًا فرديًا أو رصيدًا قانونيًا.'))+recordCard(m,L('Approved vacation records','سجلات الإجازات المعتمدة'),{filter:true});
  return heading(m,admin()?btn(L('Add record','إضافة سجل'),'create@'+m,{icon:'add',cls:'primary'}):'')+recordCard(m,title(m),{filter:true});
 }
@@ -329,6 +331,14 @@ function viewDialog(m,r){
   const known={employeeName:L('Employee','الموظف'),employeeEmail:L('Email','البريد الإلكتروني'),type:L('Type','النوع'),site:L('Site','الموقع'),siteName:L('Site','الموقع'),mode:L('Attendance mode','وضع الحضور'),at:L('Time','الوقت'),timestamp:L('Time','الوقت'),label:L('Browser label','اسم المتصفح')};
   for(const [k,n] of Object.entries(known)){const val=extra(r,k);if(val!==''&&typeof val!=='object')ds.push([n,val])}
  }
+ if(m==='reports')ds.push(
+  [L('Work date','تاريخ العمل'),date(v(r,'date')||r.createdAt)],
+  [L('Checked in','تسجيل الحضور'),clockTime(v(r,'checkIn'))],
+  [L('Checked out','تسجيل الانصراف'),clockTime(v(r,'checkOut'))],
+  [L('Worked','مدة العمل'),minutes(v(r,'workedMinutes'))],
+  [L('Verification','التحقق'),v(r,'reason','verification')||'—']
+ );
+ if(registerUI.has(m)&&admin())ds.push([L('Legal entity','الكيان القانوني'),registerEntityLabel(r.entityAttribution)]);
  if(m==='salary'||m==='payroll')ds.push([L('Net estimate','صافي التقدير'),money(v(r,'net','total','netPay'),v(r,'currency'))]);
  dialog(display(r),detail([[L('Status','الحالة'),st[r.status]?L(st[r.status][0],st[r.status][1]):r.status],...ds,[L('Created','تاريخ الإنشاء'),date(r.createdAt)]]));
 }
@@ -337,11 +347,11 @@ async function setRoute(m,replace=false){
  const request=++routeRequest, current=uid();
  if(!Object.hasOwn(defs,m))m='dashboard';
  if(m==='settings'&&!admin())m='dashboard';
- if(state?.directoryOnly&&m!=='employees'){
+ if(state?.directoryOnly&&!lightweight(m)){
   const loaded=await setEntityCapability(await api('state'));
   if(request!==routeRequest||current!==uid())return;
   state=loaded?.user?loaded:null;
- }else if(state?.user&&m==='employees'&&!state.directoryOnly)state=directoryShell(state);
+ }else if(state?.user&&lightweight(m)&&!state.directoryOnly)state=directoryShell(state);
  module=m;search='';page=1;
  const url=activePath()+(m==='dashboard'?'':'?module='+m);
  history[replace?'replaceState':'pushState']({},'',url);draw();window.scrollTo(0,0);
@@ -362,13 +372,12 @@ function formObj(f){
  if(out.currency)out.currency=out.currency.trim().toUpperCase();
  return out;
 }
-function csv(m){
- const data=listFor(m);
+function csv(m,data=listFor(m)){
  const keys=m==='reports'?['date','checkIn','checkOut','workedMinutes','verification']:['period','currency','base','allowances','deductions','net'];
  const cell=x=>{let s=String(x??'');if(/^[\uFEFF\s]*[=+@\-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
  const content=[['title','status','createdAt',...keys],...data.map(r=>[r.title,r.status,r.createdAt,...keys.map(k=>extra(r,k))])].map(arr=>arr.map(cell).join(',')).join('\r\n');
  const url=URL.createObjectURL(new Blob(['\uFEFF'+content],{type:'text/csv;charset=utf-8'}));
- const el=document.createElement('a');el.href=url;el.download='arrow-hr-'+m+'.csv';document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const el=document.createElement('a');el.href=url;el.download='arrow-hr-'+m+(m==='reports'?'-page':'')+'.csv';document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function punch(action){
  let coords={};
@@ -455,6 +464,6 @@ document.addEventListener('input',e=>{
 });
 window.addEventListener('popstate',async()=>{try{await setRoute(moduleFromUrl(),true)}catch(e){flash(errMsg(e),true)}});
 (async()=>{
- try{const s=await api('session');demo=Boolean(s.demo);hostedInvite=Boolean(s.pilotInvite);if(s.user){if(module==='employees')state=directoryShell(await setEntityCapability(s));else await refresh();}if(module==='settings'&&!admin())module='dashboard';draw()}
+ try{const s=await api('session');demo=Boolean(s.demo);hostedInvite=Boolean(s.pilotInvite);if(s.user){if(lightweight(module))state=directoryShell(await setEntityCapability(s));else await refresh();}if(module==='settings'&&!admin())module='dashboard';draw()}
  catch(e){drawAuth();flash(errMsg(e),true)}
 })();

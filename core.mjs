@@ -1,3 +1,4 @@
+import {registerSchema,makeWorkforceRegister} from './workforce-registers.mjs';
 import {attributionSchema,sourceAttribution,reportableSource,displayAttribution} from './entity-attribution.mjs';
 import {entityAccessSchema,makeLegalEntityAccess} from './legal-entity-access.mjs';
 import {employeeDirectorySchema,makeEmployeeDirectory} from './employee-directory.mjs';
@@ -31,7 +32,7 @@ ${entityAccessSchema}
 ${attributionSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
-db.exec(employeeDirectorySchema);
+db.exec(employeeDirectorySchema+registerSchema);
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
 const tx=transaction;
 const now=()=>new Date().toISOString(),id=randomUUID,random=()=>randomBytes(32).toString('hex'),hash=x=>createHash('sha256').update(x).digest('hex');
@@ -79,6 +80,7 @@ const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,n
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
 const directoryShell=(u,w)=>({directoryOnly:true,user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),records:{}});
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
+const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map});
 function state(u,w){
  const profileInfo=profiles.metadata(u);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
@@ -412,6 +414,10 @@ async function api(req,res,path){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
    return json(res,200,path==='/api/workflow-tasks'?enterpriseWorkflows.list(u,search):enterpriseWorkflows.listAssignees(u,search));
+  }
+  if(path==='/api/attendance-register'||path==='/api/leave-register'){
+   if(!u)fail('Sign in to continue.',401);
+   return json(res,200,workforceRegister(u,path==='/api/attendance-register'?'attendance':'leave',new URL(req.url,expectedOrigin(req)).searchParams));
   }
   if(path==='/api/employees'){if(!u)fail('Sign in to continue.',401);return json(res,200,employeeDirectory(u,new URL(req.url,expectedOrigin(req)).searchParams));}
   if(path==='/api/users'){
