@@ -1,3 +1,4 @@
+import {photoRequestLimit} from './employee-profile.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
@@ -104,7 +105,7 @@ export default {
    return env.HR_PILOT.getByName('isolated-demo-inbox-v1').fetch(request);
   if(path.startsWith('/api/')){
    const len=Number(request.headers.get('Content-Length'));
-   if(len>24000)return apiError(413,'Request is too large.');
+   if(len>(path==='/api/employee-photo'&&request.method==='POST'?photoRequestLimit:24000))return apiError(413,'Request is too large.');
    return env.HR_PILOT.getByName('isolated-hosted-pilot-v1').fetch(request);
   }
   if(!['GET','HEAD'].includes(request.method))return apiError(405,'Method not allowed.');

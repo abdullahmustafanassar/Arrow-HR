@@ -80,3 +80,14 @@
 .org-help{margin-block-end:12px;color:var(--muted);font-size:12px}.org-legacy li{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 11px;display:flex;align-items:center;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
 .org-legacy form{flex:none}.org-admin-departments>:only-child{grid-column:1/-1}#org-create{scroll-margin-block-start:85px}
 @media(max-width:660px){.org-admin-departments{grid-template-columns:minmax(0,1fr);gap:0}.org-person{gap:8px;padding:9px}.org-person .avatar{width:28px;height:28px}.org-person-name h3{font-size:14px}.org-pill{flex-wrap:wrap;max-width:70px;line-height:1.2}.org-stats .cap{overflow-wrap:anywhere}}
+
+.employee-dialog{width:min(730px,calc(100% - 22px))}
+.employee-panel{display:grid;gap:15px}
+.employee-section{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:13px;display:grid;gap:10px;min-width:0}
+.employee-section h3{font-size:15px}.employee-section .form-grid{align-items:start}
+.employee-avatar{position:relative;overflow:hidden;isolation:isolate}.employee-avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--panel)}
+.employee-avatar-large{width:72px;height:72px;font-size:22px;flex:none}
+.employee-hero,.employee-edit-image{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.employee-hero>div:first-of-type{min-width:0;flex:1;overflow-wrap:anywhere}.employee-hero h3{font-size:24px}.employee-hero p{margin-block:4px;color:var(--muted)}.employee-hero .actions,.employee-edit-image>button{margin-inline-start:auto}
+.employee-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 15px;margin:0}
+.employee-details dt{font-size:11px;color:var(--muted);margin-block-end:2px}.employee-details dd{margin:0;overflow-wrap:anywhere}.employee-bio{white-space:pre-wrap;overflow-wrap:anywhere}.employee-wide{grid-column:1/-1}.employee-error:empty{display:none}
+@media(max-width:550px){.employee-details{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.employee-section{padding:10px}.employee-avatar-large{width:55px;height:55px}.employee-hero h3{font-size:19px}.employee-hero .actions{width:100%;margin-inline-start:0}}
