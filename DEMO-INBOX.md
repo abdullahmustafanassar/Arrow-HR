@@ -1,0 +1,12 @@
+# Arrow HR demo requests
+The landing form collects contact details, organisation information and a preferred meeting date, time and time zone, followed by review and a receipt. It does **not** reserve a calendar slot, send an invitation, or email anyone. The Arrow team confirms availability directly. Do not upload employee data. Only the operator should see requester information.
+
+## Enable on Cloudflare
+1. In the existing Arrow HR Worker, create the secret `HR_DEMO_REVIEW_TOKEN` with a 32-byte cryptographically random secret encoded as 64 lowercase hex characters. Save it directly in your password manager; do not put it in Git, front-end assets, screenshots or chat. This is a dedicated demo-inbox key, not an HR login.
+2. Deploy the reviewed code to the existing Worker using the existing custom domain and binding. The default origin is `https://hr.arrowsolutions-eg.com`; set `HR_DEMO_ORIGIN` only for explicitly authorised isolated HTTPS staging. Preserve existing pilot secrets and bindings.
+3. Open `/demo-inbox.html` and unlock with the key. The key is held only in memory. Check the inbox, contact the requester manually and mark the request contacted. The public form cannot retrieve requests or names from a receipt.
+4. Verify both localisations on the production domain, then submit one clearly labelled fictional request using a reserved .test address and delete it after reviewing the inbox. Check that the existing invite-only pilot still rejects unauthenticated data access.
+
+The Worker routes demo requests to their own Durable Object instance, separate from HR workspaces. The intake uses a bounded body, same-origin JSON, per-hour abuse limits and one intake per email per 24 hours. A failed or unconfigured inbox returns an error, never a success screen. Records expire after 90 days and are removed on access or by scheduled cleanup. Verify retention, operator access practices and your privacy notice before enabling real enquiries; database backup retention follows the hosting provider separately. Rotate the dedicated key without changing HR accounts. Never pass personal PII in URL parameters or logs.
+
+Local tests use synthetic data. `npm test` covers the intake and existing HR pilot. To exercise the complete local form, use a temporary 64-hex-character test key in the `HR_DEMO_REVIEW_TOKEN` process environment, and start the app on loopback; the default local inbox is in-memory. For a disposable persistent local DB use `ARROW_HR_DEMO_DB`.

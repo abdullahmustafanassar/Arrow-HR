@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import {createCore} from './core.mjs';
+import {makeDemoIntake} from './demo-intake.mjs';
 
 const security={
  'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY',
@@ -37,12 +38,29 @@ export class HrPilotStore extends DurableObject {
     run:(...args)=>sql.exec(query,...args).toArray()
    })
   };
+  this.db=db;
+  this.storage=storage;
+  this.env=env;
   this.core=createCore({db,transaction:f=>storage.transactionSync(f),hostedPilot:true,
    inviteHashes:String(env.HR_PILOT_INVITE_HASHES||'').split(',').filter(s=>/^[a-f0-9]{64}$/.test(s)),
    hashPassword,verifyPassword});
  }
+ getDemo(){
+  if(!this.demo)this.demo=makeDemoIntake({db:this.db,transaction:f=>this.storage.transactionSync(f),
+   token:this.env.HR_DEMO_REVIEW_TOKEN,origin:this.env.HR_DEMO_ORIGIN||'https://hr.arrowsolutions-eg.com',
+   schedule:async time=>{const current=await this.storage.getAlarm();if(current===null||current>time)await this.storage.setAlarm(time);}});
+  return this.demo;
+ }
+ async alarm(){
+  const demo=this.getDemo();
+  demo.prune();
+  const row=this.db.prepare('SELECT MIN(created) AS oldest FROM demo_request').get();
+  if(row?.oldest!=null)await this.storage.setAlarm(row.oldest+90*24*60*60*1000);
+ }
  async fetch(request){
   const url=new URL(request.url);
+  if(url.pathname==='/api/demo-request'||url.pathname.startsWith('/api/demo-requests'))
+   return this.getDemo().fetch(request);
   const headers=Object.fromEntries(request.headers);
   headers.host=url.host;
   const req={method:request.method,url:url.pathname+url.search,headers,socket:{encrypted:url.protocol==='https:',remoteAddress:request.headers.get('CF-Connecting-IP')||'internal'},async *[Symbol.asyncIterator](){
@@ -68,6 +86,8 @@ export class HrPilotStore extends DurableObject {
 export default {
  async fetch(request,env){
   const url=new URL(request.url), path=url.pathname;
+  if(path==='/api/demo-request'||path.startsWith('/api/demo-requests'))
+   return env.HR_PILOT.getByName('isolated-demo-inbox-v1').fetch(request);
   if(path.startsWith('/api/')){
    const len=Number(request.headers.get('Content-Length'));
    if(len>24000)return apiError(413,'Request is too large.');
@@ -79,7 +99,7 @@ export default {
   const file=portal?'/portal.html':path==='/'?'/index.html':path==='/ar/'?'/ar.html':path;
   const asset=await env.ASSETS.fetch(new Request(new URL(file,request.url),{method:request.method}));
   const h=new Headers(asset.headers);for(const [k,v] of Object.entries(security))h.set(k,v);
-  if(portal||url.hostname.endsWith('.workers.dev'))h.set('X-Robots-Tag','noindex, nofollow');
+  if(portal||path==='/demo-inbox.html'||url.hostname.endsWith('.workers.dev'))h.set('X-Robots-Tag','noindex, nofollow');
   if(portal)h.set('Cache-Control','private, no-store');
   return new Response(asset.body,{status:asset.status,headers:h});
  }
