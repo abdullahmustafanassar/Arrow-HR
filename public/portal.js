@@ -409,21 +409,40 @@ async function command(el){
  if(c.startsWith('workforce:'))return doAction(m,c.slice(10),c==='workforce:request-benefit'?{planId:id}:{id});const record=id?listFor(m).find(x=>x.id===id):null;
  if(c==='theme'){theme=theme==='dark'?'light':'dark';save('theme',theme);themeRoot();draw();$('.top [data-cmd=theme], .auth-top [data-cmd=theme]')?.focus();return}
  if(c==='preview-workspaces'){
-  const {options,fixtureGrant}=await api('workspace-preview/memberships');
+  const {options,fixtureGrant,invitationExpires,canAcceptFixture}=await api('workspace-preview/memberships');
+  const management=typeof fixtureGrant==='boolean'
+   ? '<p>'+esc(L('Invite Lina Morgan as an employee at Harbour Labs.','ادعُ لينا مورغان كموظفة في هاربور لابز.'))+'</p>'+
+     (fixtureGrant?btn(L('Revoke fixture membership','إلغاء العضوية التجريبية'),'preview-invite',{id:'revoke'}):
+      btn(invitationExpires?L('Replace invitation','استبدال الدعوة'):L('Create invitation','إنشاء دعوة'),'preview-invite',{id:'issue'})+
+      (invitationExpires?btn(L('Cancel invitation','إلغاء الدعوة'),'preview-invite',{id:'cancel',cls:'sm ghost'}):''))
+   : canAcceptFixture
+     ? '<p><label for="fixture-invite">'+esc(L('Workspace invitation code','رمز دعوة مساحة العمل'))+'</label><input id="fixture-invite" dir="ltr" type="text" autocomplete="off" spellcheck="false" maxlength="64"></p>'+
+       btn(L('Accept invitation','قبول الدعوة'),'preview-accept')
+     : options.length?'':'<p>'+esc(L('No linked workspaces.','لا توجد مساحات عمل مرتبطة.'))+'</p>';
   dialog(L('Workspace preview','معاينة مساحات العمل'),
    '<p>'+esc(L('Fictional organisations only.','مؤسسات وهمية فقط.'))+'</p>'+
-   options.map(o=>'<p>'+ (o.active?esc(o.name)+' · '+esc(L('Current','الحالية')):btn(o.name,'preview-switch',{id:o.id,cls:'sm ghost'}))+'</p>').join('')+
-   (typeof fixtureGrant==='boolean'?'<p>'+esc(L('Harbour Labs can grant or revoke Lina’s fixture membership.','يمكن لمؤسسة هاربور لابز منح عضوية لينا التجريبية أو إلغاؤها.'))+'</p>'+
-    btn(fixtureGrant?L('Revoke fixture membership','إلغاء العضوية التجريبية'):L('Grant fixture membership','منح العضوية التجريبية'),'preview-grant',{id:fixtureGrant?'no':'yes'}):
-    options.length?'':'<p>'+esc(L('No linked workspaces.','لا توجد مساحات عمل مرتبطة.'))+'</p>'));
+   options.map(o=>'<p>'+ (o.active?esc(o.name)+' · '+esc(L('Current','الحالية')):btn(o.name,'preview-switch',{id:o.id,cls:'sm ghost'}))+'</p>').join('')+management);
   return;
  }
- if(c==='preview-switch'||c==='preview-grant'){
+ if(['preview-switch','preview-invite','preview-accept'].includes(c)){
   el.disabled=true;
   try{
    if(c==='preview-switch'){await api('workspace-preview/switch',{workspace:id});location.replace(activePath());return;}
-   await api('workspace-preview/membership',{grant:id==='yes',confirm:true});
-   modal.close();flash(L('Fixture membership updated.','تم تحديث العضوية التجريبية.'));
+   if(c==='preview-accept'){
+    const input=$('#fixture-invite'),code=input?.value.trim().toLowerCase();
+    if(!/^[a-f0-9]{64}$/.test(code||'')){input?.focus();throw new Error(L('Enter the full invitation code.','أدخل رمز الدعوة كاملاً.'));}
+    try{await api('workspace-preview/accept',{code});}catch(e){if(e.status===404)throw new Error(L('This invitation has expired or is no longer valid.','انتهت صلاحية هذه الدعوة أو لم تعد صالحة.'));throw e;}
+    modal.close();flash(L('Invitation accepted. Open Workspaces to switch.','تم قبول الدعوة. افتح مساحات العمل للتبديل.'));
+    return;
+   }
+   const out=await api('workspace-preview/invitation',{operation:id,confirm:true});
+   modal.close();
+   if(out.code){
+    dialog(L('One-time invitation','دعوة للاستخدام مرة واحدة'),
+      '<p>'+esc(L('Share this code with the intended demo user. It expires in 15 minutes.','شارك هذا الرمز مع المستخدم التجريبي المقصود. تنتهي صلاحيته بعد 15 دقيقة.'))+'</p>'+
+      '<label for="issued-fixture-code">'+esc(L('Invitation code','رمز الدعوة'))+'</label><input id="issued-fixture-code" dir="ltr" readonly value="'+esc(out.code)+'">');
+    $('#issued-fixture-code')?.select();
+   }else flash(L('Workspace access updated.','تم تحديث صلاحية الوصول إلى مساحة العمل.'));
   }catch(e){el.disabled=false;throw e;}
   return;
  }

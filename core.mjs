@@ -382,7 +382,7 @@ function seed(){
  });
 }
 seed();
-if(switchFixture&&DEMO&&!hostedPilot) switcher=workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,id,now,fail});
+if(switchFixture&&DEMO&&!hostedPilot) switcher=workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,hash,id,now,fail});
 function json(res,status,x){
  res.setHeader('Content-Type','application/json; charset=utf-8');
  res.setHeader('Cache-Control','no-store');
@@ -411,7 +411,14 @@ async function api(req,res,path){
   if(req.headers.origin!==expectedOrigin(req))fail('Only same-origin requests are accepted.',403);
   const d=await body(req,2048),[current]=getSession(req);
   if(!current||current.id!==u.id)fail('Sign in to continue.',401);
-  if(path==='/api/workspace-preview/membership')return json(res,200,tx(()=>switcher.grant(current,d)));
+  if(path==='/api/workspace-preview/invitation'){
+   rate(req,'workspace-preview-invitation',60);
+   return json(res,200,tx(()=>switcher.manage(current,d)));
+  }
+  if(path==='/api/workspace-preview/accept'){
+   rate(req,'workspace-preview-accept',60);
+   return json(res,200,tx(()=>switcher.accept(current,d)));
+  }
   if(path!=='/api/workspace-preview/switch'||Object.keys(d).length!==1)fail('Not found.',404);
   const next=random(), seconds=tx(()=>switcher.switch(current,hash(jar(req).arrow_hr),txt(d.workspace,64),hash(next)));
   cookie(req,res,'arrow_hr',next,Math.max(0,seconds));
