@@ -37,3 +37,12 @@ The default demo still resets at restart. For an isolated, persistent local synt
 In the enterprise preview, switch to Group HR and use **Performance & growth**. Search by name (e.g. Noura), then assign a named review cycle with a goal. As Employee, update progress and submit a reflection. As Line manager, record feedback and an optional development action. As Employee, close that action. Open Audit history to check role handoffs. Existing pilot and landing are unchanged. This is a single-goal, individually assigned review workflow, not configurable 360 feedback or live HR data.
 
 Apply `talent.sql` after the foundation and lifecycle migrations for a new reviewed PostgreSQL environment; the local preview migrates its own fictional database. See [all 12 module acceptance criteria](HR-MODULE-ACCEPTANCE.md).
+
+### Connecting a dedicated PostgreSQL instance
+
+The existing live pilot's Cloudflare SQLite storage is not this enterprise database. Do not point these scripts at it or host the role-picker preview on the public internet.
+
+1. Provision a separate database (e.g. `arrow_hr_enterprise_staging`) on a dedicated PostgreSQL instance. The migration creates cluster role `arrow_app`; do not share this cluster with an unrelated application using the same role. Use a migration account allowed to create roles and schema objects; the runtime account must not be the migration account or own any of the tables.
+2. Inject `ARROW_HR_DATABASE_NAME` and `ARROW_HR_MIGRATION_URL` out of band, then run `node migrate.mjs`. The URL needs a role, host and database; omit query options such as `sslmode`. TLS uses certificate verification; inject a provider CA via `ARROW_HR_DB_CA` only when necessary. The runner locks the database, checks checksums, refuses non-empty unmanaged databases, and never installs fictional fixtures.
+3. Provision a distinct login without superuser, creation or row-security bypass privileges in the secret manager and grant only membership in `arrow_app`. Supply its verified-TLS connection options (from `databaseOptions`) to the `connectPostgres` server adapter. Never give web code the migration credential. Verify role and tenant contexts on real connections before introducing records; use backups and test restoration before rollout.
+4. Do not expose the enterprise service until it uses real tenant-bound authentication rather than the local synthetic actor picker. No actual personnel, payroll or benefit information belongs in staging.
