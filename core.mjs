@@ -1,3 +1,4 @@
+import {workforceModules,mayReadWorkforce,buildWorkforce} from './workflows.mjs';
 import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword}){
@@ -26,7 +27,7 @@ async function check(p,h){
  return equal(pwd(p,h.split(':')[0]),h);
 }
 const cfg={timezone:'Africa/Cairo',currency:'EGP',locale:'en',workweek:[0,1,2,3,4],leaveDays:21,attendanceMode:'flexible',siteName:'Main office',siteLat:30.101,siteLng:31.325,radiusMeters:200,deviceRequired:false};
-const mods=['employees','attendance','leave','payroll','academy','events','lifecycle','projects','skills'];
+const mods=['employees','attendance','leave','payroll','academy','events','lifecycle','projects','skills',...workforceModules];
 const fields={employees:'email department position location employmentType hireDate startDate managerId',academy:'category track trainer duration course due dueDate date capacity progress notes',events:'date time location capacity organizer notes',lifecycle:'employee stage due dueDate owner notes checklist',projects:'owner due dueDate date team progress notes milestone',skills:'employee skill level evidence expiry notes'};
 function fail(message,status=400){throw Object.assign(new Error(message),{status});}
 function txt(v,m=120){if(typeof v!=='string'||!v.trim()||v.trim().length>m||/[\u0000-\u001f\u007f]/u.test(v))fail('Invalid text field.');return v.trim();}
@@ -48,12 +49,13 @@ function state(u,w){
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
  for(const r of all('SELECT * FROM records WHERE tenant=? AND status!=? ORDER BY updated DESC LIMIT 4000',u.tenant,'archived')){
   if(!Object.hasOwn(records,r.module))continue;
+  if(workforceModules.includes(r.module)&&!mayReadWorkforce(u,r,teamUser))continue;
   if(u.role!=='admin'){
    if(r.module==='payroll')continue;
    if(r.module==='employees'&&r.id!==u.employee_id&&!team(u,r.id))continue;
    if(['attendance','leave','lifecycle','skills'].includes(r.module)&&r.owner!==u.id&&!teamUser(u,r.owner))continue;
   }
-  records[r.module].push(map(r));
+  records[r.module].push(workforceModules.includes(r.module)?{...map(r),own:r.owner===u.id}:map(r));
  }
  records.vacations=records.leave.filter(r=>r.status==='approved');records.salary=records.payroll;
  const ds=u.role==='admin'?all('SELECT * FROM devices WHERE tenant=? ORDER BY updated DESC LIMIT 500',u.tenant):all('SELECT * FROM devices WHERE tenant=? AND owner=? ORDER BY updated DESC LIMIT 100',u.tenant,u.id);
@@ -205,6 +207,7 @@ function edit(u,m,a,d,passwordDigest){
  }
  fail('Unsupported record action.');
 }
+const workforce=buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,localDay,team,teamUser});
 function action(req,res,u,w,m,a,d,passwordDigest){
  if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
  const s=JSON.parse(w.settings);let x;
@@ -214,6 +217,7 @@ function action(req,res,u,w,m,a,d,passwordDigest){
  }else if(['attendance','devices','reports'].includes(m)){m='attendance';x=attendance(req,res,u,a,d,s);}
  else if(['leave','vacations'].includes(m)){m='leave';x=leave(u,a,d,s);}
  else if(['payroll','salary'].includes(m)){m='payroll';x=payroll(u,a,d,s);}
+ else if(workforceModules.includes(m))x=workforce(u,m,a,d,s);
  else if(Object.hasOwn(fields,m))x=edit(u,m,a,d,passwordDigest);
  else fail('Unknown module.',404);
  run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,m,a,x,now());
