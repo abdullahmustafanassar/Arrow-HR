@@ -1,3 +1,4 @@
+import {workflowSchema,makeEnterpriseWorkflows} from './enterprise-workflows.mjs';
 import {makeEmployeeProfiles,profileFields,profileValue,photoRequestLimit} from './employee-profile.mjs';
 import {buildOrganisation} from './organisation.mjs';
 import {listedPacks,lookupPack,manualPack,displayPolicy} from './country-policy.mjs';
@@ -20,6 +21,7 @@ CREATE INDEX IF NOT EXISTS policy_revisions_scope ON policy_revisions(tenant,eff
 CREATE TABLE IF NOT EXISTS org_departments(tenant TEXT NOT NULL REFERENCES workspaces(id),id TEXT NOT NULL,name TEXT NOT NULL,name_key TEXT NOT NULL,code TEXT NOT NULL,code_key TEXT NOT NULL,parent_id TEXT,lead_employee_id TEXT,updated_at TEXT NOT NULL,archived_at TEXT,PRIMARY KEY(tenant,id));
 CREATE INDEX IF NOT EXISTS org_departments_scope ON org_departments(tenant,archived_at,name_key);
 CREATE TABLE IF NOT EXISTS employee_photos(tenant TEXT NOT NULL REFERENCES workspaces(id),employee_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,employee_id));
+${workflowSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
@@ -57,6 +59,7 @@ function find(u,m,v){const r=one('SELECT * FROM records WHERE tenant=? AND modul
 function team(u,employeeId){if(u.role==='admin')return true;if(u.role!=='manager'||!employeeId)return false;const r=one("SELECT data FROM records WHERE tenant=? AND module='employees' AND id=? AND status!='archived'",u.tenant,employeeId);return !!r&&JSON.parse(r.data).managerId===u.id;}
 function teamUser(u,owner){return u.role==='admin'||team(u,one('SELECT employee_id FROM users WHERE tenant=? AND id=?',u.tenant,owner||'')?.employee_id);}
 const organisation=buildOrganisation({all,one,run,id,now,find,change,txt,fail,access});
+const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,now,id,sign,equal,add,find,teamUser});
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
 function state(u,w){
  const profileInfo=profiles.metadata(u);
@@ -282,7 +285,8 @@ const workforce=buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
 function action(req,res,u,w,m,a,d,passwordDigest){
  if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
  const s=JSON.parse(w.settings);let x;
- if(m==='organisation')x=organisation.act(u,a,d);
+ if(m==='workflow')x=enterpriseWorkflows.act(u,a,d);
+ else if(m==='organisation')x=organisation.act(u,a,d);
  else if(m==='users')x=accounts.act(u,a,d);
  else if(m==='settings'){
   access(u,'admin');
@@ -301,6 +305,7 @@ function action(req,res,u,w,m,a,d,passwordDigest){
  else if(workforceModules.includes(m))x=workforce(u,m,a,d,s);
  else if(Object.hasOwn(fields,m))x=edit(u,m,a,d,passwordDigest);
  else fail('Unknown module.',404);
+ if(m!=='attendance'||a!=='resolve-exception'||d.approved===true)enterpriseWorkflows.handoff(u,m,a,x);
  run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,m,m==='users'&&a==='set-role'?'set-role:'+d.role:a,x,now());
 }
 function seed(){
@@ -369,6 +374,11 @@ async function api(req,res,path){
    res.setHeader('X-Robots-Tag','noindex, nofollow');res.writeHead(200);return res.end(Buffer.from(image.base64,'base64'));
   }
   if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot});
+  if(path==='/api/workflow-tasks'||path==='/api/workflow-assignees'){
+   if(!u)fail('Sign in to continue.',401);
+   const search=new URL(req.url,expectedOrigin(req)).searchParams;
+   return json(res,200,path==='/api/workflow-tasks'?enterpriseWorkflows.list(u,search):enterpriseWorkflows.listAssignees(u,search));
+  }
   if(path==='/api/users'){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
@@ -438,6 +448,7 @@ async function api(req,res,path){
   if(!u)fail('Sign in to continue.',401);
   const m=txt(d.module,40),a=txt(d.action,40),data=d.data||{};
   if(Array.isArray(data)||typeof data!=='object')fail('Expected an action data object.');
+  if(m==='workflow'&&a==='preview-settings')return json(res,200,enterpriseWorkflows.preview(u,data));
   if(m==='settings'&&a==='preview-policy'){
    const {pack,changes,token}=policyPreview(u,w,data);
    return json(res,200,{pack,changes,token});
