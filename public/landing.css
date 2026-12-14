@@ -31,3 +31,68 @@ html:not([dir=rtl]) :is(h1,h2,h3){font-family:ArrowSpace,Manrope,system-ui,sans-
 .trial-panel{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1rem;padding:clamp(1rem,3vw,1.7rem);border:1px solid var(--line);background:var(--raised);border-radius:16px}
 .trial-panel .button{flex:none}
 @media(max-width:580px){.audience-grid,.plans{grid-template-columns:1fr}.trial-panel{align-items:flex-start;flex-direction:column}}
+
+/* HRIS landing: split demo entry, operator outcomes, and capability comparison */
+.demo-card,.contrast article,.cap-grid article,.closing-demo{border:1px solid var(--line);background:var(--card);border-radius:1.15rem}
+.demo-card{padding:clamp(1.1rem,3vw,2.25rem);scroll-margin-block-start:6rem;box-shadow:0 16px 64px #19102d26}
+.demo-card h2{font-size:clamp(1.65rem,3.8vw,2.5rem);margin:.25em 0}
+.demo-card p,.cap-status{color:var(--muted)}
+#demo-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;margin-block-start:1rem}
+#demo-form label{min-width:0;font-size:.88rem;display:grid;gap:.35rem}
+#demo-form input:not([type=checkbox]),#demo-form select{width:100%;min-width:0;padding:.65rem;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:.5rem;font:inherit}
+#demo-form .demo-consent{display:flex;align-items:flex-start;gap:.55rem}
+#demo-form :is(.demo-consent,.demo-note,button,#demo-result){grid-column:1/-1}
+#demo-form p{margin:0;font-size:.83rem}
+#demo-result:empty{display:none}
+.contrast,.cap-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-block-start:1.25rem}
+.contrast article,.cap-grid article{padding:1.2rem}
+.contrast ul{padding-inline-start:1.15rem;color:var(--muted)}
+.contrast li+li{margin-block-start:.45rem}
+.cap-grid h3{margin-block:.4rem}
+.cap-status{border-top:1px solid var(--line);padding-block-start:.7rem;font-size:.94rem}
+.closing-demo{padding:clamp(1.25rem,3vw,2.25rem);margin-block-end:2rem;display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+@media(max-width:760px){.contrast,.cap-grid{grid-template-columns:1fr}}
+@media(max-width:430px){#demo-form{grid-template-columns:1fr}.closing-demo{width:calc(100% - 2rem)}}
+
+#demo-form [hidden]{display:none!important}
+#demo-form .demo-step{grid-column:1/-1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;border:0;margin:0;padding:0}
+#demo-form legend{font-weight:700;color:var(--ink);padding:0;margin-block-end:.55rem}
+#demo-progress,.demo-step p,#demo-summary,.demo-nav{grid-column:1/-1}
+#demo-progress{color:var(--link);font-weight:700}
+#demo-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:.35rem;margin:0;font-size:.83rem}
+#demo-summary dt,#demo-summary dd{overflow-wrap:anywhere;margin:0}
+#demo-summary dt{color:var(--muted)}
+.demo-nav{display:flex;gap:.5rem;flex-wrap:wrap}
+@media(max-width:430px){#demo-form .demo-step{grid-template-columns:1fr}}
+
+.demo-wrap .demo-card{max-width:800px;margin-inline:auto}
+
+#demo-form[hidden],#demo-email-fallback[hidden]{display:none!important}
+
+/* Public HRIS benefit, adoption and support sections. */
+.story-list{display:grid;gap:clamp(2.5rem,7vw,5.5rem)}
+.story-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:clamp(1rem,4.5vw,4rem)}
+.story-list .story-row:nth-child(even)>figure{grid-column:1;grid-row:1}
+.story-photo{min-width:0;margin:0;color:var(--muted);font-size:.78rem}
+.story-photo img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line);border-radius:1rem}
+.story-photo figcaption{margin-block-start:.45rem}
+.story-photo a{text-decoration:underline;color:var(--link)}
+.demo-scenes .audience-grid{margin-block-start:1.2rem}
+.start-story ol{padding-inline-start:1.5rem}
+.start-story li::marker{color:var(--link);font-weight:700}
+.start-story li h3,.start-story li p{margin-block:.25rem}
+.start-story li p{color:var(--muted);margin-block-end:1rem}
+.faq-secondary{margin-block:1.6rem .6rem}
+@media(max-width:760px){.story-row{grid-template-columns:1fr}.story-list .story-row:nth-child(even)>figure{grid-column:auto;grid-row:auto}}
+.benefits-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.benefit-card{border:1px solid var(--line);border-radius:1.15rem;background:var(--card);padding:clamp(.9rem,2vw,1.45rem);display:flex;flex-direction:column;justify-content:space-between;gap:1rem}
+.benefit-card .lead{font-size:1rem;margin-block-end:1rem}
+.benefit-card h2{font-size:clamp(1.2rem,2.35vw,1.75rem)}
+.onboarding-visual{display:grid;gap:1rem}
+.onboarding-visual figure:last-child img{max-height:210px}
+.faq:has(.faq-heading){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:clamp(1rem,5vw,4rem);align-items:start}
+.carousel-controls:not([hidden]){display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin-block-start:1rem}
+.demo-scenes .audience-grid[data-carousel]{display:block}
+.demo-scenes .audience-grid[data-carousel] article[hidden]{display:none}
+.closing-demo{background:var(--raised)}
+@media(max-width:760px){.benefits-cards,.faq:has(.faq-heading){grid-template-columns:1fr}}

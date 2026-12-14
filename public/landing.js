@@ -45,3 +45,98 @@ for(const [file,en,arabic,enDesc,arDesc] of modules){
 }
 updateScreens();
 theme.addEventListener('click',updateScreens);
+
+const demoForm = document.querySelector('#demo-form');
+if (demoForm) {
+  fetch('/api/demo-request',{cache:'no-store'}).then(async response=>{
+    if(response.status!==405)return;
+    const data=await response.json();
+    if(data.code!=='METHOD')return;
+    demoForm.hidden=false;
+    const fallback=document.querySelector('#demo-email-fallback');
+    if(fallback)fallback.hidden=true;
+  }).catch(()=>{});
+
+  const isArabic = document.documentElement.lang === 'ar';
+  const message = (en, arabic) => isArabic ? arabic : en;
+  const steps = [...demoForm.querySelectorAll('.demo-step')];
+  const previous = document.querySelector('#demo-back');
+  const next = document.querySelector('#demo-next');
+  const submit = demoForm.querySelector('button[type="submit"]');
+  const feedback = document.querySelector('#demo-result');
+  const progress = document.querySelector('#demo-progress');
+  const summary = document.querySelector('#demo-summary');
+  const timezone = demoForm.elements.namedItem('timezone');
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (localZone && ![...timezone.options].some(x=>x.value===localZone)) timezone.add(new Option(localZone, localZone));
+  if (localZone) timezone.value = localZone;
+  let step = 0;
+  let sent = false;
+  const keys = ['name','email','company','headcount','country','companyWebsite','phone','preferredDate','preferredTime','timezone'];
+  const get = key => demoForm.elements.namedItem(key);
+  const values = () => Object.fromEntries(keys.map(key=>[key,get(key).value.trim()]).filter(([key,value])=>value || !['phone','companyWebsite'].includes(key)));
+  function render(moveFocus) {
+    steps.forEach((el,i)=>{el.hidden=el.disabled=i!==step;});
+    previous.hidden=step===0;
+    next.hidden=step===steps.length-1;
+    submit.hidden=!next.hidden;
+    progress.textContent=message('Step '+(step+1)+' of '+steps.length+' · ','الخطوة '+(step+1)+' من '+steps.length+' · ')+steps[step].dataset.title;
+    if (step===steps.length-1) {
+      summary.replaceChildren();
+      for (const [key,value] of Object.entries(values())) {
+        const label=document.createElement('dt'),data=document.createElement('dd');
+        label.textContent=get(key).labels?.[0]?.childNodes[0]?.textContent.trim() ?? key;
+        data.textContent=value;data.dir='auto';summary.append(label,data);
+      }
+    }
+    if (moveFocus) steps[step].querySelector('legend').focus();
+  }
+  function proceed() { if (!demoForm.reportValidity()) return; feedback.textContent=''; if (step<steps.length-1) {step++;render(true);} }
+  previous.addEventListener('click',()=>{if(submit.disabled)return;feedback.textContent='';step--;render(true);});
+  next.addEventListener('click',proceed);
+  demoForm.addEventListener('keydown',event=>{
+    if(event.key==='Enter'&&event.target.matches('input:not([type=checkbox])')&&step<steps.length-1){event.preventDefault();proceed();}
+  });
+  demoForm.addEventListener('submit', async event=>{
+    event.preventDefault();
+    if(sent||submit.disabled)return;
+    if(step<steps.length-1){proceed();return;}
+    if(!demoForm.reportValidity())return;
+    submit.disabled=previous.disabled=true;
+    feedback.textContent=message('Sending your request…','جارٍ إرسال طلبك…');
+    try {
+      const response=await fetch('/api/demo-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values(),locale:isArabic?'ar':'en'})});
+      const result=await response.json().catch(()=>null);
+      if(!response.ok) throw new Error(result?.code??String(response.status));
+      if(typeof result?.id!=='string'||!result.id.trim())throw new Error('RECEIPT_MISSING');
+      sent=true;demoForm.reset();summary.replaceChildren();
+      for(const el of [...steps,previous,next,submit,progress,...demoForm.querySelectorAll('.demo-note')])el.hidden=true;
+      feedback.textContent=message('Demo request received. We’ll contact you to arrange a demo.','استلمنا طلب العرض التوضيحي. سنتواصل معك لترتيب الموعد.');
+      feedback.tabIndex=-1;feedback.focus();
+    } catch(error) {
+      feedback.textContent=error.message==='DEMO_UNAVAILABLE' ? message('Online demo requests are unavailable right now. Please try again later.','طلبات العرض عبر الإنترنت غير متاحة حاليًا. يرجى المحاولة لاحقًا.') : responseTooMany(error) ? message('Too many requests. Please wait before trying again.','طلبات كثيرة. انتظر قليلًا قبل المحاولة مجددًا.') : message('We couldn’t confirm receipt. Please check your details or try again.','لم نتمكن من تأكيد استلام الطلب. تحقّق من بياناتك أو حاول مجددًا.');
+    } finally { submit.disabled=previous.disabled=false; }
+  });
+  function responseTooMany(error){return ['429','RATE_LIMITED'].includes(error.message);}
+  render(false);
+}
+
+const storyShots = document.querySelectorAll('[data-story-shot]');
+function paintStoryShots(){
+ for(const img of storyShots) img.src=themePath(img.dataset.storyShot);
+}
+if(storyShots.length){paintStoryShots();theme.addEventListener('click',paintStoryShots);}
+const scenarios=document.querySelector('#scenario-slides');
+if(scenarios){
+ const cards=[...scenarios.children],controls=document.querySelector('.carousel-controls'),status=document.querySelector('#scenario-progress');
+ let active=0;
+ function renderScenario(){
+   cards.forEach((card,index)=>{card.hidden=index!==active;});
+   status.textContent=ar ? 'مثال '+(active+1)+' من '+cards.length : 'Example '+(active+1)+' of '+cards.length;
+ }
+ controls.hidden=false;scenarios.dataset.carousel='';
+ for(const button of controls.querySelectorAll('[data-scenario-dir]')) button.addEventListener('click',()=>{
+   active=(active+Number(button.dataset.scenarioDir)+cards.length)%cards.length;renderScenario();
+ });
+ renderScenario();
+}
