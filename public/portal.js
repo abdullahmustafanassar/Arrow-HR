@@ -34,6 +34,7 @@ const paths={
 const icon=(k)=>'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[k]||paths.info)+'</svg>';
 const word=()=>'<a class="wordmark" href="'+(arabic?'/ar/':'/')+'"><svg viewBox="4 8 58 47" aria-hidden="true"><path fill="currentColor" d="M5 54 27 9h12l22 45H46L33 26 19 54Z"/><path fill="var(--accent)" d="M26 43 38 38l5 11-21 5Z"/></svg>Arrow <em>HR</em></a>';
 const defs={
+ users:accountsUI.defs,
  ...workforceUI.definitions,
  dashboard:['Overview','نظرة عامة','Your people, operations and latest workspace activity in one place.','فريقك وعملياتك وآخر أنشطة مساحة العمل في مكان واحد.'],
  employees:['Employee records','سجلات الموظفين','A directory for work profiles and organization information.','دليل لملفات العمل والبيانات الإدارية.'],
@@ -51,7 +52,7 @@ const defs={
  settings:['Workspace settings','إعدادات مساحة العمل','Control localization, attendance, workweek and default leave policy.','اضبط اللغة والحضور وأيام العمل وسياسة الإجازات الافتراضية.']
 };
 const title=(m)=>L(defs[m][0],defs[m][1]), desc=(m)=>L(defs[m][2],defs[m][3]);
-const groups=[[['Workspace','مساحة العمل'],['dashboard']],[['People','الأفراد'],['employees','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings']]];
+const groups=[[['Workspace','مساحة العمل'],['dashboard']],[['People','الأفراد'],['employees','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users']]];
 const qp=()=>new URLSearchParams(location.search), moduleFromUrl=()=>Object.hasOwn(defs,qp().get('module'))?qp().get('module'):'dashboard';
 let module=moduleFromUrl(), state=null, authMode=qp().has('trial')?'trial':'login', demo=false, search='', page=1;
 const rows=(m)=>state?.records?.[m]??(m==='vacations'?(state?.records?.leave??[]).filter(x=>x.status==='approved'):m==='salary'?state?.records?.payroll??[]:[]);
@@ -88,8 +89,9 @@ async function refresh(){state=await api('state');if(!state?.user)state=null}
 function draw(){
  if(!state?.user){drawAuth();return}
  const u=state.user, company=ws().name||'Arrow HR', name=u.name||u.email||L('User','مستخدم');
- const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>!['settings','recruiting','succession'].includes(m)||admin()).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
+ const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>!['settings','users','recruiting','succession'].includes(m)||admin()).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
  app.innerHTML='<div class="layout" dir="'+(arabic?'rtl':'ltr')+'"><aside class="rail" id="rail"><div class="rail-head">'+word()+'</div><div class="company"><span class="avatar">'+esc(initials(company))+'</span><div><strong>'+esc(company)+'</strong><small class="fine">'+esc(demo?L('Fictional demo workspace','مساحة تجريبية وهمية'):L('Private workspace','مساحة عمل خاصة'))+'</small></div></div><nav class="nav" aria-label="'+esc(L('Modules','الوحدات'))+'">'+nav+'</nav><div class="rail-end">Arrow HR · '+esc(L('Private employee portal','بوابة الموظفين الخاصة'))+'</div></aside><button class="scrim" type="button" data-cmd="nav" aria-label="'+esc(L('Close navigation','إغلاق التنقل'))+'"></button><div class="column"><header class="top"><div class="top-start">'+btn(L('Menu','القائمة'),'nav',{icon:'menu',iconOnly:true,cls:'hamburger icon ghost'})+'<span>'+esc(L('People operations','عمليات الموارد البشرية'))+'</span></div><div class="top-end">'+controls()+'<div class="profile"><span class="avatar">'+esc(initials(name))+'</span><div><strong>'+esc(name)+'</strong><small class="fine">'+esc(({admin:L('Administrator','مدير النظام'),manager:L('Manager','مدير'),employee:L('Employee','موظف')})[role()]||role())+'</small></div></div>'+btn(L('Sign out','تسجيل الخروج'),'logout',{icon:'logout',iconOnly:true,cls:'icon ghost'})+'</div></header><main id="main" class="main">'+screen()+'</main></div></div>';
+ if(module==='users')accountsUI.mount({L,esc,api,doAction,badge,date});
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
 }
 let hostedInvite=false;
@@ -200,6 +202,7 @@ function attendance(){
 }
 function screen(){
  const m=module;
+ if(m==='users')return accountsUI.render({L,esc,heading,info,card,aBtn,admin,rows,date});
  if(Object.hasOwn(workforceUI.definitions,m))return workforceUI.render(m,{L,esc,rows,admin,elevated,heading,info,card,btn});
  if(m==='dashboard')return dashboard();
  if(m==='attendance')return attendance();
@@ -243,11 +246,42 @@ function formFields(m,r){
  if(statuses[m])fields.push(field('status',L('Status','الحالة'),{options:choices(statuses[m]),value:r?.status}));
  return '<div class="form-grid">'+fields.join('')+'</div>';
 }
+const policyCountry=country=>country==='EG'?L('Egypt','مصر'):L('Custom / manual','مخصص / يدوي');
+const policyDate=stamp=>stamp?new Intl.DateTimeFormat(arabic?'ar-EG':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(new Date(stamp))+' UTC':L('Existing workspace','مساحة العمل الحالية');
+const policyField=k=>({timezone:L('Time zone','المنطقة الزمنية'),currency:L('Currency','العملة'),locale:L('Language','اللغة'),workweek:L('Working days','أيام العمل'),leaveDays:L('Annual leave days','أيام الإجازة السنوية'),attendanceMode:L('Attendance mode','وضع الحضور'),deviceRequired:L('Approved device required','يلزم جهاز معتمد')})[k]||k;
+const policyValue=(k,v)=>{
+ if(v===undefined||v===null)return '—';
+ if(k==='workweek'&&Array.isArray(v))return v.map(d=>new Intl.DateTimeFormat(arabic?'ar-EG':'en-GB',{weekday:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2026,0,4+Number(d))))).join(' · ');
+ if(k==='attendanceMode')return v==='onsite'?L('On-site','في الموقع'):L('Flexible','مرن');
+ if(k==='deviceRequired')return v?L('Yes','نعم'):L('No','لا');
+ return String(v);
+};
+const policyUnchanged=()=>L('Workweek, leave, holiday, overtime, tax and social insurance rules are not enabled by this pack. Existing manual policies are not a certification of compliance. No pay is issued or filed.','لا تفعّل هذه الحزمة قواعد أيام العمل أو الإجازات أو العطلات أو العمل الإضافي أو الضرائب أو التأمينات الاجتماعية. الإعدادات اليدوية لا تعني اعتماد الامتثال. لا تُصرف الرواتب ولا تُقدَّم الإقرارات.');
+function policySettings(){
+ const p=state.countryPolicy;if(!p)return '';
+ const history=p.history.map(r=>'<details><summary>'+esc(policyCountry(r.country)+' · '+r.version+' · '+policyDate(r.effectiveAt))+'</summary>'+detail([[L('Revision','المراجعة'),r.revision],[L('Change type','نوع التغيير'),r.kind==='activation'?L('Country pack selected','تم تحديد حزمة الدولة'):r.kind==='override'?L('Manual adjustment','تعديل يدوي'):L('Original settings','الإعدادات الأصلية')],[L('Changed by (account ID)','منفذ التغيير (معرّف الحساب)'),r.actor||'—'],...Object.entries(r.settings).map(([k,v])=>[policyField(k),policyValue(k,v)])])+'</details>').join('');
+ return card(L('Country and policy pack','الدولة وحزمة السياسات'),detail([[L('Active country pack','حزمة الدولة النشطة'),policyCountry(p.active.country)+' · '+p.active.version],[L('Current revision','المراجعة الحالية'),p.active.revision],[L('Effective date','تاريخ السريان'),policyDate(p.active.effectiveAt)]])+
+ '<div class="policy-settings"><p>'+esc(L('Egypt offers two operating defaults: Africa/Cairo time and EGP currency. You can apply both or keep your current settings.','توفّر حزمة مصر إعدادين تشغيليين افتراضيين: توقيت القاهرة والجنيه المصري. يمكنك تطبيقهما معًا أو الإبقاء على إعداداتك الحالية.'))+'</p>'+
+ '<p class="muted">'+esc(policyUnchanged())+'</p><p><a href="https://eta.gov.eg/sites/default/files/2026-03/law.no_.14.of_.2025.pdf" rel="noopener noreferrer" target="_blank">'+esc(L('Egyptian Labour Law No. 14 of 2025 (official reference, not enforced here)','قانون العمل المصري رقم ١٤ لسنة ٢٠٢٥ (مرجع رسمي لا يُطبَّق آليًا هنا)'))+'</a></p>'+
+ '<form id="policy-preview-form" class="form"><div class="form-grid">'+field('country',L('Country pack','حزمة الدولة'),{options:p.packs.map(x=>[x.country,policyCountry(x.country)]),value:p.active.country})+field('mode',L('Handle existing settings','التعامل مع الإعدادات الحالية'),{options:[['preserve',L('Keep all current settings','الإبقاء على جميع الإعدادات الحالية')],['defaults',L('Apply the pack’s operating defaults','تطبيق الإعدادات التشغيلية الافتراضية للحزمة')]],value:'preserve'})+'</div><p class="msg-error" role="alert"></p><button class="btn primary" type="submit">'+esc(L('Preview change','معاينة التغيير'))+'</button></form>'+
+ (history?'<details><summary>'+esc(L('Policy revision history','سجل مراجعات السياسات'))+'</summary>'+history+'</details>':'')+'</div>');
+}
+async function previewCountry(form){
+ const d=formObj(form);if(d.country==='custom')d.mode='preserve';
+ const p=await api('action',{module:'settings',action:'preview-policy',data:d});
+ const changes=p.changes.map(x=>[policyField(x.field),policyValue(x.field,x.from)+' → '+policyValue(x.field,x.to)]);
+ dialog(L('Review country policy change','راجع تغيير سياسة الدولة'),
+ '<form id="policy-activate-form" class="form" data-country="'+esc(p.pack.country)+'" data-mode="'+esc(d.mode)+'" data-token="'+esc(p.token)+'">'+
+ detail([[L('Selected pack','الحزمة المحددة'),policyCountry(p.pack.country)+' · '+p.pack.version],...changes])+
+ (!changes.length?'<p>'+esc(L('Your current operating settings will be kept.','سيتم الإبقاء على إعداداتك التشغيلية الحالية.'))+'</p>':'')+
+ '<p>'+esc(L('Activation takes effect immediately for new work. Existing records are not rewritten.','يسري التفعيل فورًا على العمليات الجديدة. لا تُعدّل السجلات القائمة.'))+'</p><p class="muted">'+esc(policyUnchanged())+'</p><p class="msg-error" role="alert"></p><div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+'<button class="btn primary" type="submit">'+esc(L('Apply now','التطبيق الآن'))+'</button></div></form>');
+}
+
 function settingsPage(){
  if(!admin())return heading('settings')+info(L('Only workspace administrators can change policy.','يمكن لمديري مساحة العمل فقط تغيير السياسات.'));
  const c=cfg(), days=Array.isArray(c.workweek)?c.workweek:[1,2,3,4,5];
  const weekdays=choices([[0,'Sunday','الأحد'],[1,'Monday','الاثنين'],[2,'Tuesday','الثلاثاء'],[3,'Wednesday','الأربعاء'],[4,'Thursday','الخميس'],[5,'Friday','الجمعة'],[6,'Saturday','السبت']]);
- return heading('settings')+info(L('These defaults are configurable, not country-specific employment or payroll rules.','هذه إعدادات قابلة للتخصيص وليست قواعد توظيف أو رواتب معتمدة لأي دولة.'),true)+card(L('Company policy defaults','إعدادات سياسات الشركة'),'<form id="settings-form" class="form"><div class="form-grid">'+field('timezone',L('Time zone (IANA)','المنطقة الزمنية (IANA)'),{value:c.timezone||'Africa/Cairo',required:true,max:80})+field('currency',L('Currency (ISO code)','العملة (رمز ISO)'),{value:c.currency||'USD',required:true,max:3})+field('locale',L('Company language','لغة الشركة'),{options:[['en','English'],['ar','العربية']],value:c.locale||'en'})+field('leaveDays',L('Default annual leave days','الإجازة السنوية الافتراضية'),{type:'number',value:c.leaveDays??21,min:0,maximum:365,required:true})+field('attendanceMode',L('Attendance mode','وضع الحضور'),{options:[['flexible',L('Flexible','مرن')],['onsite',L('On-site boundary','نطاق موقع العمل')]],value:c.attendanceMode||'flexible'})+field('siteName',L('Site name','اسم الموقع'),{value:c.siteName||'',max:100})+field('siteLat',L('Site latitude','خط عرض الموقع'),{type:'number',min:-90,maximum:90,step:'any',value:c.siteLat})+field('siteLng',L('Site longitude','خط طول الموقع'),{type:'number',min:-180,maximum:180,step:'any',value:c.siteLng})+field('radiusMeters',L('Allowed radius (meters)','النطاق المسموح (بالمتر)'),{type:'number',min:30,maximum:2000,value:c.radiusMeters??150,required:true})+field('deviceRequired',L('Require approved browser','يلزم متصفح معتمد'),{type:'checkbox',value:c.deviceRequired})+'</div><fieldset class="note"><legend>'+esc(L('Working days','أيام العمل'))+'</legend><div class="actions">'+weekdays.map(([value,name])=>'<label class="field inline"><input type="checkbox" name="workweek" value="'+value+'" '+(days.map(Number).includes(Number(value))?'checked':'')+'>'+esc(name)+'</label>').join('')+'</div></fieldset><div class="form-end"><button class="btn primary" type="submit">'+esc(L('Save policy','حفظ السياسة'))+'</button></div></form>')+recordCard('devices',L('Browser approvals','اعتمادات المتصفحات'),{max:8});
+ return heading('settings')+policySettings()+info(L('These defaults are configurable, not country-specific employment or payroll rules.','هذه إعدادات قابلة للتخصيص وليست قواعد توظيف أو رواتب معتمدة لأي دولة.'),true)+card(L('Company policy defaults','إعدادات سياسات الشركة'),'<form id="settings-form" class="form"><div class="form-grid">'+field('timezone',L('Time zone (IANA)','المنطقة الزمنية (IANA)'),{value:c.timezone||'Africa/Cairo',required:true,max:80})+field('currency',L('Currency (ISO code)','العملة (رمز ISO)'),{value:c.currency||'USD',required:true,max:3})+field('locale',L('Company language','لغة الشركة'),{options:[['en','English'],['ar','العربية']],value:c.locale||'en'})+field('leaveDays',L('Default annual leave days','الإجازة السنوية الافتراضية'),{type:'number',value:c.leaveDays??21,min:0,maximum:365,required:true})+field('attendanceMode',L('Attendance mode','وضع الحضور'),{options:[['flexible',L('Flexible','مرن')],['onsite',L('On-site boundary','نطاق موقع العمل')]],value:c.attendanceMode||'flexible'})+field('siteName',L('Site name','اسم الموقع'),{value:c.siteName||'',max:100})+field('siteLat',L('Site latitude','خط عرض الموقع'),{type:'number',min:-90,maximum:90,step:'any',value:c.siteLat})+field('siteLng',L('Site longitude','خط طول الموقع'),{type:'number',min:-180,maximum:180,step:'any',value:c.siteLng})+field('radiusMeters',L('Allowed radius (meters)','النطاق المسموح (بالمتر)'),{type:'number',min:30,maximum:2000,value:c.radiusMeters??150,required:true})+field('deviceRequired',L('Require approved browser','يلزم متصفح معتمد'),{type:'checkbox',value:c.deviceRequired})+'</div><fieldset class="note"><legend>'+esc(L('Working days','أيام العمل'))+'</legend><div class="actions">'+weekdays.map(([value,name])=>'<label class="field inline"><input type="checkbox" name="workweek" value="'+value+'" '+(days.map(Number).includes(Number(value))?'checked':'')+'>'+esc(name)+'</label>').join('')+'</div></fieldset><div class="form-end"><button class="btn primary" type="submit">'+esc(L('Save policy','حفظ السياسة'))+'</button></div></form>')+recordCard('devices',L('Browser approvals','اعتمادات المتصفحات'),{max:8});
 }
 function dialog(head,body){
  modal.innerHTML='<div class="modal-head"><h2 id="modal-title">'+esc(head)+'</h2>'+btn(L('Close','إغلاق'),'close-dialog',{icon:'close',iconOnly:true,cls:'icon ghost'})+'</div><div class="modal-body">'+body+'</div>';
@@ -302,7 +336,7 @@ function csv(m){
 }
 async function punch(action){
  let coords={};
- if(cfg().attendanceMode==='onsite'){
+ if((action==='check-out'?(state.checkoutMode||cfg().attendanceMode):cfg().attendanceMode)==='onsite'){
   if(!navigator.geolocation)throw new Error(L('Location is unavailable. Use HTTPS or contact your administrator.','الموقع غير متاح. استخدم HTTPS أو اتصل بمدير النظام.'));
   const position=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,()=>no(new Error(L('Allow location at the moment you punch, or ask your administrator for help.','اسمح بالوصول إلى الموقع عند التسجيل أو اطلب مساعدة مدير النظام.'))),{enableHighAccuracy:true,timeout:12000,maximumAge:0}));
   coords={lat:position.coords.latitude,lng:position.coords.longitude,accuracy:position.coords.accuracy};
@@ -352,13 +386,15 @@ document.addEventListener('click',async(e)=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('.layout.open'))navToggle(true)});
 document.addEventListener('submit',async(e)=>{
  const f=e.target;if(f.dataset.workforceModule){e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit?.disabled)return;busy(submit,true);try{await doAction(f.dataset.workforceModule,f.dataset.workforceAction,formObj(f))}catch(e){$('.msg-error',f).textContent=errMsg(e)}finally{busy(submit,false)}return}
- if(!['auth-form','edit-form','salary-form','settings-form'].includes(f.id))return;
+ if(!['auth-form','edit-form','salary-form','settings-form','policy-preview-form','policy-activate-form'].includes(f.id))return;
  e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit?.disabled)return;
  const out=formObj(f);busy(submit,true);
  const error=$('.msg-error',f);if(error)error.textContent='';
  try{
   if(f.id==='auth-form')await login(out,authMode);
   else if(f.id==='salary-form')await doAction('salary','calculate',out);
+  else if(f.id==='policy-preview-form')await previewCountry(f);
+  else if(f.id==='policy-activate-form')await doAction('settings','activate-policy',{country:f.dataset.country,mode:f.dataset.mode,token:f.dataset.token,confirm:true});
   else if(f.id==='settings-form')await doAction('settings','update',out);
   else {if(f.dataset.id)out.id=f.dataset.id;await doAction(f.dataset.module,f.dataset.action,out)}
  }catch(e){if(error)error.textContent=errMsg(e);else flash(errMsg(e),true)}

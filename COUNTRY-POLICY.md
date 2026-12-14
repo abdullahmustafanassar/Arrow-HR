@@ -1,0 +1,8 @@
+# Country policy packs
+Settings → Country and policy pack lets a workspace administrator preview, then activate, a country pack immediately. The initial Egypt pack, `EG-office-1`, provides Africa/Cairo and EGP together. Preserving current operating settings is the default; apply the regional defaults explicitly to replace both values. Custom / manual leaves all current settings in place. Corrections are new audited revisions; the application never modifies prior revision rows.
+
+The settings and audit records share the same SQLite transaction. Confirmations are tied to the workspace, previewed mode, pack version and current settings revision, and are single-use. Policy history is administrator-only. Regional defaults affect new records, never rewrite old data, and existing pending leave or open attendance sessions resolve their original policy when completed. Payroll estimates always retain the original currency and amounts.
+
+Egyptian Labour Law No. 14 of 2025 is included only as a read-only reference. This operating defaults pack does not activate statutory leave, working hours, holidays, tax, social insurance, payroll payment or filing. Manual leave, hours, workweek and site rules are not certified as compliant. The pilot only estimates pay.
+
+To ship another operating pack, define a new immutable version in `country-policy.mjs`, extend field validation + preview labels where necessary, and verify the defaults and cross-tenant/persistence behavior. Never change an already shipped version in place. Actual statutory rules need a reviewed, effective-dated implementation with jurisdiction and worker applicability checks, not a change to a default.

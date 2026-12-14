@@ -49,3 +49,12 @@
 .workforce-page .tile .row{flex-wrap:wrap;margin-block-start:8px}
 .workforce-page textarea{resize:vertical;min-block-size:86px}
 @media(max-width:650px){.workforce-page form[data-workforce-module]{grid-template-columns:minmax(0,1fr)}}
+.policy-settings{display:grid;gap:10px;margin-block-start:15px}
+.policy-settings summary{padding-block:6px;font-weight:750;cursor:pointer}
+.policy-settings details details{margin-inline-start:12px;padding-inline-start:10px;border-inline-start:1px solid var(--line)}
+.policy-settings form>button{justify-self:start}
+
+#account-search{grid-template-columns:minmax(0,340px) auto;justify-content:start;align-items:end;margin-block-end:12px}
+#account-results .account-action+.account-action{margin-block-start:5px}
+#account-results .account-action>.btn{justify-self:start}
+@media(max-width:600px){#account-search{grid-template-columns:minmax(0,1fr) auto}}

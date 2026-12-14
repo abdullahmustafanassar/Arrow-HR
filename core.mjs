@@ -1,3 +1,5 @@
+import {listedPacks,lookupPack,manualPack,displayPolicy} from './country-policy.mjs';
+import {buildAccounts} from './accounts.mjs';
 import {workforceModules,mayReadWorkforce,buildWorkforce} from './workflows.mjs';
 import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
@@ -6,10 +8,13 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT,settings TEXT,trial_ends TEXT,plan TEXT);
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, tenant TEXT REFERENCES workspaces(id),email TEXT UNIQUE,name TEXT,role TEXT CHECK(role IN ('admin','manager','employee')),password TEXT,employee_id TEXT);
+CREATE TABLE IF NOT EXISTS account_disables(tenant TEXT REFERENCES workspaces(id),user_id TEXT REFERENCES users(id),disabled_at TEXT NOT NULL,disabled_by TEXT REFERENCES users(id),PRIMARY KEY(tenant,user_id));
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user TEXT REFERENCES users(id),expires INTEGER);
 CREATE TABLE IF NOT EXISTS records(tenant TEXT REFERENCES workspaces(id),module TEXT,id TEXT,title TEXT,status TEXT,data TEXT,owner TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,module,id));
 CREATE INDEX IF NOT EXISTS records_look ON records(tenant,module,owner);
 CREATE TABLE IF NOT EXISTS audit(tenant TEXT REFERENCES workspaces(id),id TEXT PRIMARY KEY,actor TEXT,module TEXT,action TEXT,target TEXT,at TEXT);
+CREATE TABLE IF NOT EXISTS policy_revisions(seq INTEGER PRIMARY KEY AUTOINCREMENT,tenant TEXT NOT NULL REFERENCES workspaces(id),country TEXT NOT NULL,pack TEXT NOT NULL,actor TEXT,effective_at TEXT NOT NULL,settings TEXT NOT NULL,kind TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS policy_revisions_scope ON policy_revisions(tenant,effective_at,seq);
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
@@ -37,6 +42,7 @@ function pass(v){if(typeof v!=='string'||v.length<12||v.length>128)fail('Use a p
 function dt(v){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)fail('Use a valid YYYY-MM-DD date.');return v;}
 function trialEnd(){const t=new Date(),day=t.getUTCDate();t.setUTCDate(1);t.setUTCMonth(t.getUTCMonth()+1);t.setUTCDate(Math.min(day,new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate()));return t.toISOString();}
 function access(u,...roles){if(!roles.includes(u.role))fail('Not permitted for this role.',403);}
+const accounts=buildAccounts({all,one,run,fail,access,txt,now});
 function user(u){return u?{id:u.id,email:u.email,name:u.name,role:u.role}:null;}
 function org(w,u){if(!w)return null;const s=JSON.parse(w.settings);if(u.role!=='admin'){delete s.siteLat;delete s.siteLng;}return {id:w.id,name:w.name,settings:s,trialEnds:w.trial_ends,trialActive:Date.parse(w.trial_ends)>Date.now(),plan:w.plan,demo:w.plan==='demo'};}
 function add(t,m,own,title,status,data,x=id()){const at=now();run('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)',t,m,x,title,status,JSON.stringify(data),own,at,at);return x;}
@@ -61,7 +67,10 @@ function state(u,w){
  const ds=u.role==='admin'?all('SELECT * FROM devices WHERE tenant=? ORDER BY updated DESC LIMIT 500',u.tenant):all('SELECT * FROM devices WHERE tenant=? AND owner=? ORDER BY updated DESC LIMIT 100',u.tenant,u.id);
  records.devices=ds.map(r=>({id:r.id,title:r.label,status:r.status,data:{owner:r.owner},createdAt:r.created,updatedAt:r.updated}));
  if(u.role==='admin')records.audit=all('SELECT * FROM audit WHERE tenant=? ORDER BY at DESC LIMIT 150',u.tenant).map(r=>({id:r.id,title:r.action,status:r.module,data:{actor:r.actor,target:r.target},createdAt:r.at,updatedAt:r.at}));
- const workspace=org(w,u);return {user:user(u),workspace,records,settings:workspace.settings};
+ const workspace=org(w,u);
+ const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
+ const checkoutMode=open?(recordPolicy(open)||workspace.settings).attendanceMode:null;
+ return {user:user(u),workspace,records,settings:workspace.settings,checkoutMode,...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
 }
 function rate(req,kind,max){const k=hash(kind+':'+req.socket.remoteAddress),t=Date.now();const r=one('INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET hits=CASE WHEN until<=? THEN 1 ELSE hits+1 END,until=CASE WHEN until<=? THEN excluded.until ELSE until END RETURNING hits',k,1,t+900000,t,t);if(r.hits>max)fail('Too many attempts. Try again later.',429);}
 function jar(req){return Object.fromEntries(String(req.headers.cookie||'').split(';').map(x=>x.trim().split('=',2)).filter(x=>x.length===2));}
@@ -76,7 +85,7 @@ function localDemo(req){
 }
 function getSession(req){
  const s=jar(req).arrow_hr;if(!/^[a-f0-9]{64}$/.test(s||''))return [null,null];
- const u=one('SELECT u.* FROM users u JOIN sessions s ON s.user=u.id WHERE s.token=? AND s.expires>?',hash(s),Date.now());
+ const u=one('SELECT u.* FROM users u JOIN sessions s ON s.user=u.id WHERE s.token=? AND s.expires>? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',hash(s),Date.now());
  if(!u)return [null,null];
  const w=one('SELECT * FROM workspaces WHERE id=?',u.tenant);
  return w&&(!localDemo(req)&&w.plan==='demo')?[null,null]:[u,w];
@@ -95,6 +104,45 @@ function validSettings(old,d){
  if(d.deviceRequired!==undefined){if(typeof d.deviceRequired!=='boolean')fail('Invalid device policy.');s.deviceRequired=d.deviceRequired;}
  return s;
 }
+const oldRevisionDate='0000-01-01T00:00:00.000Z';
+function activePolicy(t){
+ return one('SELECT seq,country,pack,actor,effective_at,settings,kind FROM policy_revisions WHERE tenant=? ORDER BY seq DESC LIMIT 1',t);
+}
+function recordPolicy(r){
+ const saved=JSON.parse(r.data).policyRevision;
+ const rev=saved===0
+  ?one('SELECT settings FROM policy_revisions WHERE tenant=? AND kind=? ORDER BY seq LIMIT 1',r.tenant,'baseline')
+  :Number.isSafeInteger(saved)
+    ?one('SELECT settings FROM policy_revisions WHERE tenant=? AND seq=?',r.tenant,saved)
+    :one('SELECT settings FROM policy_revisions WHERE tenant=? AND effective_at<=? ORDER BY seq DESC LIMIT 1',r.tenant,r.created);
+ return rev?JSON.parse(rev.settings):null;
+}
+const revisionOut=r=>({revision:r.seq,country:r.country,version:r.pack,actor:r.actor,effectiveAt:r.effective_at===oldRevisionDate?null:r.effective_at,settings:displayPolicy(JSON.parse(r.settings)),kind:r.kind});
+function policyMeta(t,s){
+ const r=activePolicy(t);
+ return {active:r?revisionOut(r):{revision:0,country:manualPack.country,version:manualPack.version,actor:null,effectiveAt:null,settings:displayPolicy(s),kind:'baseline'},packs:listedPacks,
+ history:all('SELECT seq,country,pack,actor,effective_at,settings,kind FROM policy_revisions WHERE tenant=? ORDER BY seq DESC LIMIT 12',t).map(revisionOut)};
+}
+function savePolicy(u,old,settings,pack,kind){
+ const r=activePolicy(u.tenant);
+ if(!r)run('INSERT INTO policy_revisions(tenant,country,pack,actor,effective_at,settings,kind) VALUES(?,?,?,?,?,?,?)',u.tenant,manualPack.country,manualPack.version,null,oldRevisionDate,JSON.stringify(old),'baseline');
+ const at=now();
+ run('INSERT INTO policy_revisions(tenant,country,pack,actor,effective_at,settings,kind) VALUES(?,?,?,?,?,?,?)',u.tenant,pack.country,pack.version,u.id,at,JSON.stringify(settings),kind);
+ run('UPDATE workspaces SET settings=? WHERE id=?',JSON.stringify(settings),u.tenant);
+ return String(activePolicy(u.tenant).seq);
+}
+function policyPreview(u,w,d){
+ access(u,'admin');
+ const p=lookupPack(d.country);
+ if(!p)fail('This country pack is not available.',422);
+ if(!['preserve','defaults'].includes(d.mode)||p.country==='custom'&&d.mode!=='preserve')fail('Choose how to apply the pack.',422);
+ const old=JSON.parse(w.settings);
+ const fields=d.mode==='defaults'?p.defaults:{};
+ const next=validSettings(old,fields), changes=Object.keys(fields).filter(k=>JSON.stringify(old[k])!==JSON.stringify(next[k])).map(k=>({field:k,from:old[k]??null,to:next[k]}));
+ const token=hash(JSON.stringify([u.tenant,activePolicy(u.tenant)?.seq??0,w.settings,p.country,p.version,d.mode]));
+ return {pack:p,changes,token,next,old};
+}
+
 function localDay(tz){const p=Object.fromEntries(new Intl.DateTimeFormat('en',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts().map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;}
 function distance(la,lo,a,b){const r=x=>x*Math.PI/180,n=Math.sin(r(a-la)/2)**2+Math.cos(r(la))*Math.cos(r(a))*Math.sin(r(b-lo)/2)**2;return 12742000*Math.asin(Math.sqrt(Math.min(n,1)));}
 function attendance(req,res,u,a,d,s){
@@ -119,6 +167,8 @@ function attendance(req,res,u,a,d,s){
   return change(u,r,d.approved===true?'exception-approved':'exception-rejected');
  }
  if(!['check-in','check-out'].includes(a))fail('Unsupported attendance action.');
+ const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
+ if(a==='check-out'&&open)s=recordPolicy(open)||s;
  const current=device&&one('SELECT status FROM devices WHERE tenant=? AND owner=? AND digest=?',u.tenant,u.id,hash(device));
  if(s.deviceRequired&&current?.status!=='approved')fail('An HR-approved browser is required.',403);
  if(s.attendanceMode==='onsite'){
@@ -127,11 +177,11 @@ function attendance(req,res,u,a,d,s){
   const error=num(accuracy,0,50000);
   if(error>Math.min(s.radiusMeters,100)||distance(num(la,-90,90),num(lo,-180,180),s.siteLat,s.siteLng)+error>s.radiusMeters)fail('Location could not be verified within the site boundary. Request an exception.',422);
  }
- const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
+
  const at=now(),verification=s.attendanceMode==='onsite'?'site-verified':'flexible';
  if(a==='check-in'){
   if(open)fail('Already checked in.',409);
-  return add(u.tenant,'attendance',u.id,u.name,'checked-in',{date:localDay(s.timezone),checkIn:at,checkOut:null,workedMinutes:null,verification,browserApproved:current?.status==='approved'});
+  return add(u.tenant,'attendance',u.id,u.name,'checked-in',{date:localDay(s.timezone),checkIn:at,checkOut:null,workedMinutes:null,verification,browserApproved:current?.status==='approved',policyRevision:activePolicy(u.tenant)?.seq??0});
  }
  if(!open)fail('No open check-in.',409);
  const old=JSON.parse(open.data);
@@ -145,7 +195,7 @@ function leave(u,a,d,s){
   if(!days)fail('The range has no configured work days.');
   const match=one("SELECT id FROM records WHERE tenant=? AND module='leave' AND owner=? AND status IN ('pending','approved') AND json_extract(data,'$.start')<=? AND json_extract(data,'$.end')>=?",u.tenant,u.id,end,start);
   if(match)fail('An existing request overlaps these dates.',409);
-  return add(u.tenant,'leave',u.id,txt(d.title||type),'pending',{employee:u.name,start,end,type,days});
+  return add(u.tenant,'leave',u.id,txt(d.title||type),'pending',{employee:u.name,start,end,type,days,policyRevision:activePolicy(u.tenant)?.seq??0});
  }
  const r=find(u,'leave',d.id);if(r.status!=='pending')fail('Only pending requests can be changed.',409);
  if(a==='cancel'){if(r.owner!==u.id)fail('Only the requester can cancel this request.',403);return change(u,r,'cancelled');}
@@ -155,7 +205,7 @@ function leave(u,a,d,s){
  if(a==='approve'&&x.type.toLowerCase().includes('annual')){
   const year=x.start.slice(0,4);
   const used=one("SELECT coalesce(sum(json_extract(data,'$.days')),0) AS n FROM records WHERE tenant=? AND module='leave' AND owner=? AND status='approved' AND substr(json_extract(data,'$.start'),1,4)=? AND lower(json_extract(data,'$.type')) LIKE '%annual%'",u.tenant,r.owner,year).n;
-  if(used+x.days>s.leaveDays)fail('The request exceeds the configured annual allowance.',409);
+  if(used+x.days>(recordPolicy(r)||s).leaveDays)fail('The request exceeds the configured annual allowance.',409);
  }
  return change(u,r,a==='approve'?'approved':'rejected');
 }
@@ -167,7 +217,7 @@ function payroll(u,a,d,s){
   const baseMinor=Math.round(num(d.base,0,1e8)*m),allowanceMinor=Math.round(num(d.allowances??0,0,1e8)*m),deductionMinor=Math.round(num(d.deductions??0,0,1e8)*m),netMinor=baseMinor+allowanceMinor-deductionMinor;
   if(netMinor<0)fail('Deductions exceed earnings.');
   const employeeId=d.employeeId?find(u,'employees',d.employeeId).id:null;
-  return add(u.tenant,'payroll',u.id,txt(d.title||'Payroll estimate'),'draft',{base:baseMinor/m,allowances:allowanceMinor/m,deductions:deductionMinor/m,net:netMinor/m,baseMinor,allowanceMinor,deductionMinor,netMinor,currency,period,employeeId,estimateOnly:true});
+  return add(u.tenant,'payroll',u.id,txt(d.title||'Payroll estimate'),'draft',{base:baseMinor/m,allowances:allowanceMinor/m,deductions:deductionMinor/m,net:netMinor/m,baseMinor,allowanceMinor,deductionMinor,netMinor,currency,period,employeeId,estimateOnly:true,policyRevision:activePolicy(u.tenant)?.seq??0});
  }
  const r=find(u,'payroll',d.id);
  if(a==='approve'&&r.status==='draft')return change(u,r,'approved');
@@ -182,6 +232,11 @@ function edit(u,m,a,d,passwordDigest){
   const v=d[k];
   if(v===null||v==='')f[k]='';
   else if(k==='email')f[k]=em(v);
+  else if(m==='employees'&&k==='managerId'){
+   const manager=one("SELECT u.id,u.employee_id FROM users u WHERE u.tenant=? AND u.id=? AND u.role IN ('admin','manager') AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)",u.tenant,txt(v,64));
+   if(!manager||manager.employee_id===d.id)fail('Choose an active manager in this workspace.');
+   f[k]=manager.id;
+  }
   else if(["hireDate","startDate","date","due","dueDate","expiry"].includes(k))f[k]=dt(v);
   else if(['capacity','progress'].includes(k))f[k]=num(v,0,k==='capacity'?100000:100);
   else if(k==='checklist'&&Array.isArray(v))f[k]=v.slice(0,30).map(x=>txt(x,120));
@@ -195,7 +250,7 @@ function edit(u,m,a,d,passwordDigest){
  }
  const r=find(u,m,d.id);
  if(a==='archive'){
-  if(m==='employees'&&one('SELECT id FROM users WHERE tenant=? AND employee_id=?',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
+  if(m==='employees'&&one('SELECT u.id FROM users u WHERE u.tenant=? AND u.employee_id=? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
   return change(u,r,'archived');
  }
  if(a==='update')return change(u,r,status(d.status,r.status),{...JSON.parse(r.data),...f},d.title===undefined?r.title:txt(d.title));
@@ -211,16 +266,25 @@ const workforce=buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
 function action(req,res,u,w,m,a,d,passwordDigest){
  if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
  const s=JSON.parse(w.settings);let x;
- if(m==='settings'){
-  access(u,'admin');if(a!=='update')fail('Unsupported settings action.');
-  run('UPDATE workspaces SET settings=? WHERE id=?',JSON.stringify(validSettings(s,d)),u.tenant);x=u.tenant;
+ if(m==='users')x=accounts.act(u,a,d);
+ else if(m==='settings'){
+  access(u,'admin');
+  if(a==='update'){
+   const next=validSettings(s,d), r=activePolicy(u.tenant);
+   x=savePolicy(u,s,next,r?{country:r.country,version:r.pack}:manualPack,'override');
+  }else if(a==='activate-policy'){
+   const latest=one('SELECT * FROM workspaces WHERE id=?',u.tenant);
+   const p=policyPreview(u,latest,d);
+   if(d.confirm!==true||typeof d.token!=='string'||!equal(p.token,d.token))fail('Review the latest policy change before applying it.',409);
+   x=savePolicy(u,p.old,p.next,p.pack,'activation');
+  }else fail('Unsupported settings action.');
  }else if(['attendance','devices','reports'].includes(m)){m='attendance';x=attendance(req,res,u,a,d,s);}
  else if(['leave','vacations'].includes(m)){m='leave';x=leave(u,a,d,s);}
  else if(['payroll','salary'].includes(m)){m='payroll';x=payroll(u,a,d,s);}
  else if(workforceModules.includes(m))x=workforce(u,m,a,d,s);
  else if(Object.hasOwn(fields,m))x=edit(u,m,a,d,passwordDigest);
  else fail('Unknown module.',404);
- run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,m,a,x,now());
+ run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,m,m==='users'&&a==='set-role'?'set-role:'+d.role:a,x,now());
 }
 function seed(){
  if(!DEMO||one('SELECT id FROM workspaces WHERE id=?','demo'))return;
@@ -278,6 +342,11 @@ async function api(req,res,path){
  const [u,w]=getSession(req);
  if(req.method==='GET'){
   if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot});
+  if(path==='/api/users'){
+   if(!u)fail('Sign in to continue.',401);
+   const search=new URL(req.url,expectedOrigin(req)).searchParams;
+   return json(res,200,accounts.list(u,{page:search.has('page')?Number(search.get('page')):1,q:search.get('q')??''}));
+  }
   if(path==='/api/state'){if(!u)fail('Sign in to continue.',401);return json(res,200,state(u,w));}
   return json(res,404,{error:'Not found.'});
  }
@@ -287,10 +356,12 @@ async function api(req,res,path){
  if(path==='/api/login'){
   rate(req,'login',30);const address=em(d.email),secret=d.password;
   if(typeof secret!=='string'||secret.length>128)fail('Invalid email or password.',401);
-  const account=one('SELECT * FROM users WHERE email=?',address);
-  const ok=await check(secret,account?.password);
+  const lookup=()=>one('SELECT u.* FROM users u WHERE u.email=? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',address);
+  const initial=lookup();
+  const ok=await check(secret,initial?.password);
+  const account=lookup();
   const ws=account&&one('SELECT * FROM workspaces WHERE id=?',account.tenant);
-  if(!ok||!account||!ws||(!localDemo(req)&&ws.plan==='demo'))fail('Invalid email or password.',401);
+  if(!ok||!account||account.id!==initial?.id||account.password!==initial.password||!ws||(!localDemo(req)&&ws.plan==='demo'))fail('Invalid email or password.',401);
   tx(()=>session(req,res,account));return json(res,200,state(account,ws));
  }
  if(path==='/api/logout'){
@@ -325,10 +396,16 @@ async function api(req,res,path){
   if(!u)fail('Sign in to continue.',401);
   const m=txt(d.module,40),a=txt(d.action,40),data=d.data||{};
   if(Array.isArray(data)||typeof data!=='object')fail('Expected an action data object.');
+  if(m==='settings'&&a==='preview-policy'){
+   const {pack,changes,token}=policyPreview(u,w,data);
+   return json(res,200,{pack,changes,token});
+  }
   let passwordDigest;
   if(m==='employees'&&a==='invite'){access(u,'admin');passwordDigest=await digestPassword(pass(data.password));}
-  tx(()=>action(req,res,u,w,m,a,data,passwordDigest));
-  return json(res,200,state(u,one('SELECT * FROM workspaces WHERE id=?',u.tenant)));
+  const [current,workspace]=getSession(req);
+  if(!current||current.id!==u.id)fail('Sign in to continue.',401);
+  tx(()=>action(req,res,current,workspace,m,a,data,passwordDigest));
+  return json(res,200,state(current,one('SELECT * FROM workspaces WHERE id=?',current.tenant)));
  }
  return json(res,404,{error:'Not found.'});
 }
