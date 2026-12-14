@@ -1,3 +1,5 @@
+import {attributionSchema,sourceAttribution,reportableSource,displayAttribution} from './entity-attribution.mjs';
+import {entityAccessSchema,makeLegalEntityAccess} from './legal-entity-access.mjs';
 import {employeeDirectorySchema,makeEmployeeDirectory} from './employee-directory.mjs';
 import {entitySchema,makeLegalEntities} from './legal-entities.mjs';
 import {workflowSchema,makeEnterpriseWorkflows} from './enterprise-workflows.mjs';
@@ -25,6 +27,8 @@ CREATE INDEX IF NOT EXISTS org_departments_scope ON org_departments(tenant,archi
 CREATE TABLE IF NOT EXISTS employee_photos(tenant TEXT NOT NULL REFERENCES workspaces(id),employee_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,employee_id));
 ${workflowSchema}
 ${entitySchema}
+${entityAccessSchema}
+${attributionSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
 db.exec(employeeDirectorySchema);
@@ -58,20 +62,30 @@ const accounts=buildAccounts({all,one,run,fail,access,txt,now});
 function user(u){return u?{id:u.id,email:u.email,name:u.name,role:u.role}:null;}
 function org(w,u){if(!w)return null;const s=JSON.parse(w.settings);if(u.role!=='admin'){delete s.siteLat;delete s.siteLng;}return {id:w.id,name:w.name,settings:s,trialEnds:w.trial_ends,trialActive:Date.parse(w.trial_ends)>Date.now(),plan:w.plan,demo:w.plan==='demo'};}
 function add(t,m,own,title,status,data,x=id()){const at=now();run('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)',t,m,x,title,status,JSON.stringify(data),own,at,at);return x;}
+function attributedAdd(u,module,title,status,data,start,end=start){
+ const x=add(u.tenant,module,u.id,title,status,data);
+ const snapshot=sourceAttribution(u.tenant,u.employee_id,start,end,all);
+ run('INSERT INTO source_entity_attribution(tenant,module,source_id,snapshot) VALUES(?,?,?,?)',u.tenant,module,x,JSON.stringify(snapshot));
+ return x;
+}
 function change(u,r,status,data=JSON.parse(r.data),title=r.title){run('UPDATE records SET title=?,status=?,data=?,updated=? WHERE tenant=? AND module=? AND id=?',title,status,JSON.stringify(data),now(),u.tenant,r.module,r.id);return r.id;}
 function find(u,m,v){const r=one('SELECT * FROM records WHERE tenant=? AND module=? AND id=? AND status!=?',u.tenant,m,txt(v,64),'archived');if(!r)fail('Record not found.',404);return r;}
 function team(u,employeeId){if(u.role==='admin')return true;if(u.role!=='manager'||!employeeId)return false;const r=one("SELECT data FROM records WHERE tenant=? AND module='employees' AND id=? AND status!='archived'",u.tenant,employeeId);return !!r&&JSON.parse(r.data).managerId===u.id;}
 function teamUser(u,owner){return u.role==='admin'||team(u,one('SELECT employee_id FROM users WHERE tenant=? AND id=?',u.tenant,owner||'')?.employee_id);}
+const legalEntityAccess=makeLegalEntityAccess({all,one,run,access,fail,txt,id,now,sign,equal,localDay});
 const legalEntities=makeLegalEntities({all,one,run,access,fail,txt,dt,id,now,sign,equal,find,localDay});
 const organisation=buildOrganisation({all,one,run,id,now,find,change,txt,fail,access});
 const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,now,id,sign,equal,add,find,teamUser});
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
-const directoryShell=(u,w)=>({directoryOnly:true,user:user(u),workspace:org(w,u),records:{}});
+const directoryShell=(u,w)=>({directoryOnly:true,user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),records:{}});
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
 function state(u,w){
  const profileInfo=profiles.metadata(u);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
- for(const r of all('SELECT * FROM records WHERE tenant=? AND status!=? ORDER BY updated DESC LIMIT 4000',u.tenant,'archived')){
+ const sourceQuery=u.role==='admin'
+  ? 'SELECT r.*,a.snapshot AS entity_attribution FROM records r LEFT JOIN source_entity_attribution a ON a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id WHERE r.tenant=? AND r.status!=? ORDER BY r.updated DESC LIMIT 4000'
+  : 'SELECT * FROM records WHERE tenant=? AND status!=? ORDER BY updated DESC LIMIT 4000';
+ for(const r of all(sourceQuery,u.tenant,'archived')){
   if(!Object.hasOwn(records,r.module))continue;
   if(workforceModules.includes(r.module)&&!mayReadWorkforce(u,r,teamUser))continue;
   if(u.role!=='admin'){
@@ -80,6 +94,7 @@ function state(u,w){
    if(['attendance','leave','lifecycle','skills'].includes(r.module)&&r.owner!==u.id&&!teamUser(u,r.owner))continue;
   }
   const item=map(r);
+  if(u.role==='admin'&&reportableSource(r.module))item.entityAttribution=displayAttribution(r.entity_attribution);
   records[r.module].push(r.module==='employees'?profiles.employee(u,r,item,profileInfo):(workforceModules.includes(r.module)?{...item,own:r.owner===u.id}:item));
  }
  records.vacations=records.leave.filter(r=>r.status==='approved');records.salary=records.payroll;
@@ -89,7 +104,7 @@ function state(u,w){
  const workspace=org(w,u);
  const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
  const checkoutMode=open?(recordPolicy(open)||workspace.settings).attendanceMode:null;
- return {user:user(u),workspace,records,settings:workspace.settings,checkoutMode,organisation:organisation.read(u),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
+ return {user:user(u),workspace,records,settings:workspace.settings,checkoutMode,organisation:organisation.read(u),entityAccess:legalEntityAccess.capabilities(u,w),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
 }
 function rate(req,kind,max){const k=hash(kind+':'+req.socket.remoteAddress),t=Date.now();const r=one('INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET hits=CASE WHEN until<=? THEN 1 ELSE hits+1 END,until=CASE WHEN until<=? THEN excluded.until ELSE until END RETURNING hits',k,1,t+900000,t,t);if(r.hits>max)fail('Too many attempts. Try again later.',429);}
 function jar(req){return Object.fromEntries(String(req.headers.cookie||'').split(';').map(x=>x.trim().split('=',2)).filter(x=>x.length===2));}
@@ -162,7 +177,7 @@ function policyPreview(u,w,d){
  return {pack:p,changes,token,next,old};
 }
 
-function localDay(tz){const p=Object.fromEntries(new Intl.DateTimeFormat('en',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts().map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;}
+function localDay(tz,at){const p=Object.fromEntries(new Intl.DateTimeFormat('en',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at===undefined?undefined:new Date(at)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;}
 function distance(la,lo,a,b){const r=x=>x*Math.PI/180,n=Math.sin(r(a-la)/2)**2+Math.cos(r(la))*Math.cos(r(a))*Math.sin(r(b-lo)/2)**2;return 12742000*Math.asin(Math.sqrt(Math.min(n,1)));}
 function attendance(req,res,u,a,d,s){
  const device=browser(req);
@@ -178,7 +193,10 @@ function attendance(req,res,u,a,d,s){
   if(a==='approve-device'&&r.status!=='pending')fail('Only pending devices can be approved.',409);
   run('UPDATE devices SET status=?,updated=? WHERE tenant=? AND id=?',a==='approve-device'?'approved':'revoked',now(),u.tenant,x);return x;
  }
- if(a==='exception')return add(u.tenant,'attendance',u.id,u.name,'exception-requested',{date:dt(d.date||localDay(s.timezone)),reason:txt(d.reason||d.notes,400)});
+ if(a==='exception'){
+  const date=dt(d.date||localDay(s.timezone));
+  return attributedAdd(u,'attendance',u.name,'exception-requested',{date,reason:txt(d.reason||d.notes,400)},date);
+ }
  if(a==='resolve-exception'){
   access(u,'admin','manager');const r=find(u,'attendance',d.id);
   if(!teamUser(u,r.owner))fail('This employee is outside your scope.',403);
@@ -200,7 +218,8 @@ function attendance(req,res,u,a,d,s){
  const at=now(),verification=s.attendanceMode==='onsite'?'site-verified':'flexible';
  if(a==='check-in'){
   if(open)fail('Already checked in.',409);
-  return add(u.tenant,'attendance',u.id,u.name,'checked-in',{date:localDay(s.timezone),checkIn:at,checkOut:null,workedMinutes:null,verification,browserApproved:current?.status==='approved',policyRevision:activePolicy(u.tenant)?.seq??0});
+  const date=localDay(s.timezone,at);
+  return attributedAdd(u,'attendance',u.name,'checked-in',{date,checkIn:at,checkOut:null,workedMinutes:null,verification,browserApproved:current?.status==='approved',policyRevision:activePolicy(u.tenant)?.seq??0},date);
  }
  if(!open)fail('No open check-in.',409);
  const old=JSON.parse(open.data);
@@ -214,7 +233,7 @@ function leave(u,a,d,s){
   if(!days)fail('The range has no configured work days.');
   const match=one("SELECT id FROM records WHERE tenant=? AND module='leave' AND owner=? AND status IN ('pending','approved') AND json_extract(data,'$.start')<=? AND json_extract(data,'$.end')>=?",u.tenant,u.id,end,start);
   if(match)fail('An existing request overlaps these dates.',409);
-  return add(u.tenant,'leave',u.id,txt(d.title||type),'pending',{employee:u.name,start,end,type,days,policyRevision:activePolicy(u.tenant)?.seq??0});
+  return attributedAdd(u,'leave',txt(d.title||type),'pending',{employee:u.name,start,end,type,days,policyRevision:activePolicy(u.tenant)?.seq??0},start,end);
  }
  const r=find(u,'leave',d.id);if(r.status!=='pending')fail('Only pending requests can be changed.',409);
  if(a==='cancel'){if(r.owner!==u.id)fail('Only the requester can cancel this request.',403);return change(u,r,'cancelled');}
@@ -293,10 +312,11 @@ const workforce=buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
 function action(req,res,u,w,m,a,d,passwordDigest){
  if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
  const s=JSON.parse(w.settings);let x;
- if(m==='legal-entities')x=legalEntities.act(u,w,a,d);
+ if(m==='legal-entity-access')x=legalEntityAccess.act(u,w,a,d);
+ else if(m==='legal-entities'){x=legalEntities.act(u,w,a,d);if(a==='archive-entity')legalEntityAccess.retireForEntity(u,x);}
  else if(m==='workflow')x=enterpriseWorkflows.act(u,a,d);
  else if(m==='organisation')x=organisation.act(u,a,d);
- else if(m==='users')x=accounts.act(u,a,d);
+ else if(m==='users'){x=accounts.act(u,a,d);if(a==='deactivate'||a==='set-role')legalEntityAccess.retireForAccount(u,x);}
  else if(m==='settings'){
   access(u,'admin');
   if(a==='update'){
@@ -382,10 +402,11 @@ async function api(req,res,path){
    res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('X-Content-Type-Options','nosniff');
    res.setHeader('X-Robots-Tag','noindex, nofollow');res.writeHead(200);return res.end(Buffer.from(image.base64,'base64'));
   }
-  if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot});
-  if(path==='/api/legal-entities'){
+  if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot,...(u?{entityAccess:legalEntityAccess.capabilities(u,w)}:{})});
+  if(path==='/api/legal-entities'||path==='/api/legal-entity-access'){
    if(!u)fail('Sign in to continue.',401);
-   return json(res,200,legalEntities.list(u,w,new URL(req.url,expectedOrigin(req)).searchParams));
+   const search=new URL(req.url,expectedOrigin(req)).searchParams;
+   return json(res,200,path==='/api/legal-entity-access'?legalEntityAccess.list(u,w,search):legalEntities.list(u,w,search,legalEntityAccess.assigned(u,w)));
   }
   if(path==='/api/workflow-tasks'||path==='/api/workflow-assignees'){
    if(!u)fail('Sign in to continue.',401);

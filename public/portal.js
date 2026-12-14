@@ -8,6 +8,7 @@ const L=(en,ar)=>arabic?ar:en, activePath=()=>arabic?'/portal/ar/':'/portal/';
 const themeRoot=()=>{document.documentElement.lang=arabic?'ar':'en';document.documentElement.dir=arabic?'rtl':'ltr';document.documentElement.dataset.theme=theme;document.title=L('Arrow HR | Portal','Arrow HR | البوابة')};
 themeRoot();
 const paths={
+ 'entity-access':'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
  entities:'<path d="m3 9 9-6 9 6H3Zm2 2v7m5-7v7m4-7v7m5-7v7M3 21h18"/>',
  positions:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 13h18m-11 0v2h4v-2"/>',
  assignments:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 6 2 2 5-5"/>',
@@ -43,6 +44,7 @@ const defs={
  workflow:handoffUI.definition,
  ...organisationUI.definitions,
  ...entityUI.definitions,
+ 'entity-access':entityAccessUI.definition,
  users:accountsUI.defs,
  ...workforceUI.definitions,
  dashboard:['Overview','نظرة عامة','Your people, operations and latest workspace activity in one place.','فريقك وعملياتك وآخر أنشطة مساحة العمل في مكان واحد.'],
@@ -61,7 +63,7 @@ const defs={
  settings:['Workspace settings','إعدادات مساحة العمل','Control localization, attendance, workweek and default leave policy.','اضبط اللغة والحضور وأيام العمل وسياسة الإجازات الافتراضية.']
 };
 const title=(m)=>L(defs[m][0],defs[m][1]), desc=(m)=>L(defs[m][2],defs[m][3]);
-const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','hierarchy','departments','entities','positions','assignments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users']]];
+const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','hierarchy','departments','entities','positions','assignments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users','entity-access']]];
 const qp=()=>new URLSearchParams(location.search), moduleFromUrl=()=>Object.hasOwn(defs,qp().get('module'))?qp().get('module'):'dashboard';
 let module=moduleFromUrl(), state=null, authMode=qp().has('trial')?'trial':'login', demo=false, search='', page=1;
 const rows=(m)=>state?.records?.[m]??(m==='vacations'?(state?.records?.leave??[]).filter(x=>x.status==='approved'):m==='salary'?state?.records?.payroll??[]:[]);
@@ -95,14 +97,17 @@ async function api(path,body){
  if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
  return out;
 }
-const directoryShell=s=>({directoryOnly:true,user:s.user,workspace:s.workspace,records:{}});
-async function refresh(target=module){const directory=target==='employees',s=await api(directory?'session':'state');state=!s?.user?null:directory?directoryShell(s):s}
+const directoryShell=s=>({directoryOnly:true,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,records:{}});
+const entityVisible=m=>admin()||({entities:state?.entityAccess?.canViewEntities,positions:state?.entityAccess?.canViewPositions,assignments:state?.entityAccess?.canViewAssignments})[m]===true;
+async function setEntityCapability(s){if(s?.user?.role==='manager'&&typeof s.entityAccess?.canViewEntities!=='boolean'){try{s.entityAccess=await api('legal-entity-access?limit=1')}catch{s.entityAccess=null}}return s}
+async function refresh(target=module){const directory=target==='employees',s=await setEntityCapability(await api(directory?'session':'state'));state=!s?.user?null:directory?directoryShell(s):s}
 function draw(){
  if(!state?.user){drawAuth();return}
  const u=state.user, company=ws().name||'Arrow HR', name=u.name||u.email||L('User','مستخدم');
- const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='workflow'||elevated()).filter(m=>!['settings','users','recruiting','succession','entities','positions','assignments'].includes(m)||admin()).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
+ const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='workflow'||elevated()).filter(m=>!['settings','users','recruiting','succession','entity-access'].includes(m)||admin()).filter(m=>!Object.hasOwn(entityUI.definitions,m)||entityVisible(m)).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
  app.innerHTML='<div class="layout" dir="'+(arabic?'rtl':'ltr')+'"><aside class="rail" id="rail"><div class="rail-head">'+word()+'</div><div class="company"><span class="avatar">'+esc(initials(company))+'</span><div><strong>'+esc(company)+'</strong><small class="fine">'+esc(demo?L('Fictional demo workspace','مساحة تجريبية وهمية'):L('Private workspace','مساحة عمل خاصة'))+'</small></div></div><nav class="nav" aria-label="'+esc(L('Modules','الوحدات'))+'">'+nav+'</nav><div class="rail-end">Arrow HR · '+esc(L('Private employee portal','بوابة الموظفين الخاصة'))+'</div></aside><button class="scrim" type="button" data-cmd="nav" aria-label="'+esc(L('Close navigation','إغلاق التنقل'))+'"></button><div class="column"><header class="top"><div class="top-start">'+btn(L('Menu','القائمة'),'nav',{icon:'menu',iconOnly:true,cls:'hamburger icon ghost'})+'<span>'+esc(L('People operations','عمليات الموارد البشرية'))+'</span></div><div class="top-end">'+controls()+'<div class="profile"><span class="avatar">'+esc(initials(name))+'</span><div><strong>'+esc(name)+'</strong><small class="fine">'+esc(({admin:L('Administrator','مدير النظام'),manager:L('Manager','مدير'),employee:L('Employee','موظف')})[role()]||role())+'</small></div></div>'+btn(L('Sign out','تسجيل الخروج'),'logout',{icon:'logout',iconOnly:true,cls:'icon ghost'})+'</div></header><main id="main" class="main">'+screen()+'</main></div></div>';
- if(Object.hasOwn(entityUI.definitions,module)&&admin())entityUI.mount(module,{L,esc,api,flash,arabic,date,field,dialog,modal,entityDepartments:state?.organisation?.departments||[],employeeLabel});
+ if(module==='entity-access'&&admin())entityAccessUI.mount({L,esc,api,flash,arabic,date,dialog,modal,activePath});
+ if(Object.hasOwn(entityUI.definitions,module)&&entityVisible(module))entityUI.mount(module,{L,esc,api,flash,arabic,date,field,dialog,modal,entityDepartments:state?.organisation?.departments||[],employeeLabel,admin:admin()});
  if(Object.hasOwn(organisationUI.definitions,module))organisationUI.mount({L,doAction,organisation:state?.organisation});
  if(module==='workflow'&&elevated())handoffUI.mount({L,esc,api,flash,arabic,admin:admin(),currentPath:activePath()});
  if(module==='users')accountsUI.mount({L,esc,api,doAction,badge,date});
@@ -220,7 +225,8 @@ function screen(){
  const m=module;
  if(m==='employees')return employeeDirectoryUI.render({L,esc,heading,card,admin:admin(),btn});
  if(m==='workflow')return handoffUI.render({L,esc,heading,info,card,elevated:elevated(),admin:admin()});
- if(Object.hasOwn(entityUI.definitions,m))return entityUI.render(m,{L,esc,heading,info,card,activePath,admin:admin()});
+ if(m==='entity-access')return entityAccessUI.render({L,esc,heading,info,card,activePath,admin:admin()});
+ if(Object.hasOwn(entityUI.definitions,m))return entityUI.render(m,{L,esc,heading,info,card,activePath,admin:admin(),canRead:entityVisible(m)});
  if(Object.hasOwn(organisationUI.definitions,m))return organisationUI.render(m,{L,esc,heading,info,card,aBtn,icon,initials,organisation:state?.organisation});
  if(m==='users')return accountsUI.render({L,esc,heading,info,card,aBtn,admin,rows,date});
  if(Object.hasOwn(workforceUI.definitions,m))return workforceUI.render(m,{L,esc,rows,admin,elevated,heading,info,card,btn});
@@ -332,7 +338,7 @@ async function setRoute(m,replace=false){
  if(!Object.hasOwn(defs,m))m='dashboard';
  if(m==='settings'&&!admin())m='dashboard';
  if(state?.directoryOnly&&m!=='employees'){
-  const loaded=await api('state');
+  const loaded=await setEntityCapability(await api('state'));
   if(request!==routeRequest||current!==uid())return;
   state=loaded?.user?loaded:null;
  }else if(state?.user&&m==='employees'&&!state.directoryOnly)state=directoryShell(state);
@@ -449,6 +455,6 @@ document.addEventListener('input',e=>{
 });
 window.addEventListener('popstate',async()=>{try{await setRoute(moduleFromUrl(),true)}catch(e){flash(errMsg(e),true)}});
 (async()=>{
- try{const s=await api('session');demo=Boolean(s.demo);hostedInvite=Boolean(s.pilotInvite);if(s.user){if(module==='employees')state=directoryShell(s);else await refresh();}if(module==='settings'&&!admin())module='dashboard';draw()}
+ try{const s=await api('session');demo=Boolean(s.demo);hostedInvite=Boolean(s.pilotInvite);if(s.user){if(module==='employees')state=directoryShell(await setEntityCapability(s));else await refresh();}if(module==='settings'&&!admin())module='dashboard';draw()}
  catch(e){drawAuth();flash(errMsg(e),true)}
 })();

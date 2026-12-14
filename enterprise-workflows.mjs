@@ -1,3 +1,4 @@
+import {reportableSource,displayAttribution} from './entity-attribution.mjs';
 import {Buffer} from 'node:buffer';
 
 export const workflowSchema=`
@@ -106,14 +107,16 @@ export function makeEnterpriseWorkflows({all,one,run,fail,access,txt,now,id,sign
    where.push('(t.created_at<? OR (t.created_at=? AND t.id<?))');
    p.push(after[0],after[0],after[1]);
   }
-  const result=all('SELECT t.*,a.name AS assigned_name FROM workflow_tasks t LEFT JOIN users a ON a.tenant=t.tenant AND a.id=t.assigned_user WHERE '+where.join(' AND ')+' ORDER BY t.created_at DESC,t.id DESC LIMIT ?',...p,limit+1);
+  const attribution=isAdmin?' LEFT JOIN source_entity_attribution s ON s.tenant=t.tenant AND s.module=t.source_module AND s.source_id=t.source_id':'';
+  const result=all('SELECT t.*,a.name AS assigned_name'+(isAdmin?',s.snapshot AS entity_attribution':'')+' FROM workflow_tasks t LEFT JOIN users a ON a.tenant=t.tenant AND a.id=t.assigned_user'+attribution+' WHERE '+where.join(' AND ')+' ORDER BY t.created_at DESC,t.id DESC LIMIT ?',...p,limit+1);
   const page=result.slice(0,limit), last=page.at(-1);
   const rawNext=result.length>limit?Buffer.from(JSON.stringify([last.created_at,last.id])).toString('base64url'):null;
   return {items:page.map(r=>({
    id:r.id,kind:r.kind,state:r.state,createdAt:r.created_at,updatedAt:r.updated_at,
    startedAt:r.started_at,readyAt:r.ready_at,completedAt:r.completed_at,canAct:true,canComplete:isAdmin&&r.source_owner!==u.id,
    assignedUserId:r.assigned_user,assignedName:r.assigned_name,
-   ...(isAdmin?{sourceId:r.source_id,sourceModule:r.source_module,linkedRecordId:r.linked_record_id}:{})
+   ...(isAdmin?{sourceId:r.source_id,sourceModule:r.source_module,linkedRecordId:r.linked_record_id}:{}),
+   ...(isAdmin&&reportableSource(r.source_module)?{entityAttribution:displayAttribution(r.entity_attribution)}:{})
   })),nextCursor:rawNext?rawNext+'.'+seal(rawNext):null,canAdmin:isAdmin,
    settings:isAdmin?getSettings(policy(u.tenant)):null
   };

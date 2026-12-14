@@ -76,6 +76,7 @@ export function makeLegalEntities({all,one,run,access,fail,txt,dt,id,now,sign,eq
   if(r){
    const allPositions=one('SELECT id FROM employment_positions WHERE tenant=? AND entity_id=? LIMIT 1',t,x);
    if(allPositions&&country!==r.country)fail('An entity with position history cannot change country.',409);
+   if(activeFrom>today&&one('SELECT id FROM legal_entity_access_grants WHERE tenant=? AND entity_id=? AND revoked_at IS NULL',t,x))fail('Revoke current manager grants before moving the legal entity’s start into the future.',409);
    if(activeFrom!==r.active_from&&one('SELECT id FROM employment_assignments WHERE tenant=? AND entity_id=? LIMIT 1',t,x))fail('An entity with assignment history cannot change its effective start.',409);
    if(one('SELECT id FROM legal_entities WHERE tenant=? AND parent_id=? AND archived_at IS NULL AND active_from<? LIMIT 1',t,x,activeFrom))fail('The effective date conflicts with a child entity.',409);
    if(one('SELECT id FROM employment_positions WHERE tenant=? AND entity_id=? AND active_from<? LIMIT 1',t,x,activeFrom))fail('The effective date conflicts with a linked position.',409);
@@ -154,10 +155,13 @@ export function makeLegalEntities({all,one,run,access,fail,txt,dt,id,now,sign,eq
   fail('Unsupported legal entity action.',404);
  }
 
- function list(u,w,s){
-  access(u,'admin');
+ function list(u,w,s,grantedEntityId=null){
+  const admin=u.role==='admin',limited=!admin;
+  if(limited&&(u.role!=='manager'||!grantedEntityId))fail('An active legal entity grant is required.',403);
   const today=localDay(JSON.parse(w.settings).timezone),view=s.get('view')||'entities',filter=s.get('status')||'all',q=s.get('q')?.trim()||'';
-  const selectedEntity=optionalId(s.get('entityId')), selectedEmployee=optionalId(s.get('employeeId'));
+  const selectedEntity=optionalId(s.get('entityId')), selectedEmployee=optionalId(s.get('employeeId')), exact=optionalId(s.get('id'));
+  if(limited&&view==='assignments')fail('Employment assignments are restricted to administrators.',403);
+  if(limited&&selectedEntity&&selectedEntity!==grantedEntityId)fail('Record not found.',404);
   const size=s.get('limit')??'25',limit=Number(size);
   if(!['entities','positions','assignments'].includes(view)||!/^\d{1,2}$/.test(size)||limit<1||limit>50||q.length>120)
    fail('Invalid legal entity filter or page size.');
@@ -165,8 +169,13 @@ export function makeLegalEntities({all,one,run,access,fail,txt,dt,id,now,sign,eq
    fail('Invalid status filter.');
   if(view!=='assignments'&&selectedEmployee||view==='entities'&&selectedEntity)fail('Invalid relationship filter.');
   const p=[u.tenant],clauses=['a.tenant=?'];
+  if(exact){clauses.push('a.id=?');p.push(exact);}
+  if(limited){
+   clauses.push(view==='entities'?'a.id=? AND a.archived_at IS NULL':'a.entity_id=? AND a.archived_at IS NULL');
+   p.push(grantedEntityId);
+  }
   const sort=view==='assignments'?'effective_from':'created_at';
-  const seal=raw=>sign(JSON.stringify(['legal-entities-v1',u.tenant,u.id,view,filter,q,selectedEntity,selectedEmployee,today,raw]));
+  const seal=raw=>sign(JSON.stringify(['legal-entities-v2',u.tenant,u.id,view,filter,q,selectedEntity,selectedEmployee,exact,grantedEntityId,today,raw]));
   const cursor=s.get('cursor');
   if(cursor){
    if(cursor.length>380||!/^[-_a-zA-Z0-9]+\.[a-f0-9]{64}$/.test(cursor))fail('Invalid legal entity cursor.');
@@ -196,12 +205,13 @@ export function makeLegalEntities({all,one,run,access,fail,txt,dt,id,now,sign,eq
    }
   }else if(view!=='assignments'&&filter!=='all')clauses.push('a.archived_at IS '+(filter==='active'?'NULL':'NOT NULL'));
   const rows=all('SELECT a.*'+(cfg[1]?','+cfg[1]:'')+' FROM '+cfg[0]+' WHERE '+clauses.join(' AND ')+` ORDER BY a.${sort} DESC,a.id DESC LIMIT ?`,...p,limit+1);
+  if(exact&&!rows.length)fail('Record not found.',404);
   const page=rows.slice(0,limit), last=page.at(-1);
   const raw=rows.length>limit?Buffer.from(JSON.stringify([last[sort],last.id])).toString('base64url'):null;
   const items=page.map(r=>view==='entities'?
-   {id:r.id,name:r.name,code:r.code,country:r.country,parentId:r.parent_id,parentName:r.parent_name,status:r.archived_at?'archived':'active',activeFrom:r.active_from,canChangeCountry:!r.archived_at&&!r.has_positions,canChangeActiveFrom:!r.archived_at&&!r.has_assignments}:
+   {id:r.id,name:r.name,code:r.code,country:r.country,parentId:admin?r.parent_id:null,parentName:admin?r.parent_name:null,status:r.archived_at?'archived':'active',activeFrom:r.active_from,canChangeCountry:admin&&!r.archived_at&&!r.has_positions,canChangeActiveFrom:admin&&!r.archived_at&&!r.has_assignments}:
    view==='positions'?
-   {id:r.id,entityId:r.entity_id,entityName:r.entity_name,departmentId:r.department_id,departmentName:r.department_name,title:r.title,code:r.code,status:r.archived_at?'archived':'active',activeFrom:r.active_from,canChangeStructure:!r.archived_at&&!r.has_assignments}:
+   {id:r.id,entityId:r.entity_id,entityName:r.entity_name,departmentId:admin?r.department_id:null,departmentName:admin?r.department_name:null,title:r.title,code:r.code,status:r.archived_at?'archived':'active',activeFrom:r.active_from,canChangeStructure:admin&&!r.archived_at&&!r.has_assignments}:
    {id:r.id,employeeId:r.employee_id,employeeName:r.employee_name,positionId:r.position_id,positionTitle:r.position_title,entityId:r.entity_id,entityName:r.entity_name,country:r.entity_country,departmentName:r.department_name,effectiveFrom:r.effective_from,effectiveTo:r.effective_to,cancelledAt:r.cancelled_at,status:status(r,today)});
   return {items,nextCursor:raw?raw+'.'+seal(raw):null,view,today};
  }
