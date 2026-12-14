@@ -1,0 +1,110 @@
+export const workforceModules=['recruiting','expenses','benefits','relations','performance','succession','engagement'];
+export function mayReadWorkforce(u,r,teamUser){
+ if(['recruiting','succession'].includes(r.module))return u.role==='admin';
+ if(r.module==='benefits'&&r.status==='open'&&JSON.parse(r.data).kind==='plan')return true;
+ if(r.module==='performance')return u.role==='admin'||r.owner===u.id||teamUser(u,r.owner);
+ if(r.module==='engagement'&&r.status==='open'&&JSON.parse(r.data).kind==='poll')return true;
+ return u.role==='admin'||r.owner===u.id;
+}
+export function buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,localDay,team,teamUser}){
+ const required=(v,max)=>txt(v,max);
+ const optional=(v,max)=>v==null||v===''?'':required(v,max);
+ const notFound=()=>fail('Record not found.',404);
+ function transition(u,m,a,d,flow){const r=find(u,m,d.id);if(!mayReadWorkforce(u,r,teamUser))notFound();const data=JSON.parse(r.data), spec=Object.hasOwn(flow,a)?flow[a]:null;
+  if(!spec||!spec.from.includes(r.status)||!spec.test(u,r,data))fail('This transition is not permitted.',409);
+  return change(u,r,spec.to,data);
+ }
+ const admin=u=>u.role==='admin', owner=(u,r)=>r.owner===u.id, rule=(from,to,test=admin)=>({from,to,test});
+ return function workforce(u,m,a,d,settings){
+  const own=(title,status,data)=>add(u.tenant,m,u.id,title,status,data);
+  if(m==='recruiting'){
+   access(u,'admin');
+   if(a==='open-role')return own(required(d.title,100),'open',{kind:'requisition',department:required(d.department,80),description:optional(d.description,450)});
+   if(a==='add-candidate'){
+    const role=find(u,m,d.requisitionId);
+    if(role.status!=='open'||JSON.parse(role.data).kind!=='requisition')fail('Choose an open requisition.',409);
+    const title=required(d.title,100),email=em(d.email);
+    if(one("SELECT id FROM records WHERE tenant=? AND module=? AND json_extract(data,'$.requisitionId')=? AND json_extract(data,'$.email')=? LIMIT 1",u.tenant,m,role.id,email))fail('This candidate is already in this requisition.',409);
+    return own(title,'applied',{kind:'candidate',requisitionId:role.id,requisitionTitle:role.title,email});
+   }
+   return transition(u,m,a,d,{'close-role':rule(['open'],'closed'),'screen':rule(['applied'],'screening'),'interview':rule(['screening'],'interviewing'),'offer':rule(['interviewing'],'offered'),'hire':rule(['offered'],'hired'),'decline':rule(['applied','screening','interviewing','offered'],'declined')});
+  }
+  if(m==='expenses'){
+   if(a==='submit-expense'){
+    const currency=required(d.currency,3).toUpperCase();
+    if(!Intl.supportedValuesOf('currency').includes(currency))fail('Use a supported ISO currency code.');
+    const minorUnits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+    const parts=/^(\d+)(?:\.(\d+))?$/.exec(String(d.amount));
+    if(!parts||(parts[2]?.length||0)>minorUnits)fail('Use the currency’s supported decimal precision.');
+    num(d.amount,1/(10**minorUnits),1000000);
+    const amountMinor=Number(parts[1])*10**minorUnits+Number((parts[2]||'').padEnd(minorUnits,'0'));
+    return own(required(d.title,100),'submitted',{kind:'claim',amountMinor,minorUnits,currency,date:dt(d.date),description:optional(d.description,450),claimant:u.name});
+   }
+   const reviewer=(actor,r)=>admin(actor)&&!owner(actor,r);
+   return transition(u,m,a,d,{'approve-expense':rule(['submitted'],'approved',reviewer),'reject-expense':rule(['submitted'],'declined',reviewer),'withdraw-expense':rule(['submitted'],'withdrawn',owner)});
+  }
+  if(m==='benefits'){
+   if(a==='open-plan'){
+    access(u,'admin');const start=dt(d.start),end=dt(d.end);if(start>end)fail('Enrollment closing date must follow opening date.');
+    return own(required(d.title,100),'open',{kind:'plan',start,end,description:required(d.description,450)});
+   }
+   if(a==='request-benefit'){
+    const plan=find(u,m,d.planId),p=JSON.parse(plan.data),day=localDay(settings.timezone);
+    if(plan.status!=='open'||p.kind!=='plan'||day<p.start||day>p.end)fail('This plan is not accepting enrollments.',409);
+    if(one("SELECT id FROM records WHERE tenant=? AND module=? AND owner=? AND status IN ('requested','enrolled') AND json_extract(data,'$.planId')=? LIMIT 1",u.tenant,m,u.id,plan.id))fail('You already requested this benefit.',409);
+    return own(plan.title,'requested',{kind:'enrollment',planId:plan.id,participant:u.name});
+   }
+   return transition(u,m,a,d,{'close-plan':rule(['open'],'closed'),'enroll':rule(['requested'],'enrolled',(actor,r)=>admin(actor)&&!owner(actor,r)),'decline-benefit':rule(['requested'],'declined',(actor,r)=>admin(actor)&&!owner(actor,r)),'withdraw-benefit':rule(['requested'],'withdrawn',owner)});
+  }
+  if(m==='relations'){
+   if(a==='open-case'){
+    const category=required(d.category,30);
+    if(!['policy','workplace','other'].includes(category))fail('Select a case category.');
+    return own(required(d.title,100),'submitted',{kind:'case',category,description:required(d.description,450),reporter:u.name});
+   }
+   return transition(u,m,a,d,{'review-case':rule(['submitted'],'in-review'),'resolve-case':rule(['in-review'],'resolved'),'withdraw-case':rule(['submitted'],'withdrawn',owner)});
+  }
+  if(m==='performance'){
+   if(a==='assign-review'){
+    access(u,'admin','manager');
+    const person=find(u,'employees',d.employeeId);
+    if(!team(u,person.id))notFound();
+    const employee=one('SELECT id FROM users WHERE tenant=? AND employee_id=?',u.tenant,person.id);
+    if(!employee||employee.id===u.id)fail('Choose another employee with a portal login.',409);
+    const cycle=required(d.title,100),deadline=dt(d.due);
+    if(one("SELECT id FROM records WHERE tenant=? AND module=? AND owner=? AND title=? AND status IN ('review-assigned','self-submitted') LIMIT 1",u.tenant,m,employee.id,cycle))fail('An open review already exists for this cycle.',409);
+    return add(u.tenant,m,employee.id,cycle,'review-assigned',{kind:'review',employee:person.title,due:deadline,description:optional(d.description,450)});
+   }
+   const review=find(u,m,d.id);
+   if(!mayReadWorkforce(u,review,teamUser))notFound();
+   const data=JSON.parse(review.data),isSubject=owner(u,review);
+   if(a==='self-review'&&review.status==='review-assigned'&&isSubject)return change(u,review,'self-submitted',{...data,selfAssessment:required(d.description,900)});
+   if(a==='finalize-review'&&review.status==='self-submitted'&&!isSubject&&(admin(u)||teamUser(u,review.owner)))return change(u,review,'review-complete',{...data,managerAssessment:required(d.description,900)});
+   fail('This review transition is not permitted.',409);
+  }
+  if(m==='succession'){
+   access(u,'admin');
+   if(a==='nominate'){
+    const person=find(u,'employees',d.employeeId),position=required(d.title,100);
+    if(one("SELECT id FROM records WHERE tenant=? AND module=? AND title=? AND status NOT IN ('closed','archived') AND json_extract(data,'$.employeeId')=? LIMIT 1",u.tenant,m,position,person.id))fail('An active nomination already exists.',409);
+    return own(position,'nominated',{kind:'nomination',employeeId:person.id,employee:person.title,description:required(d.description,450)});
+   }
+   return transition(u,m,a,d,{'start-development':rule(['nominated'],'developing'),'mark-ready':rule(['developing'],'ready'),'close-nomination':rule(['nominated','developing','ready'],'closed')});
+  }
+  if(m==='engagement'){
+   if(a==='open-poll'){
+    access(u,'admin');
+    return own(required(d.title,100),'open',{kind:'poll',description:required(d.description,450)});
+   }
+   if(a==='answer-poll'){
+    const poll=find(u,m,d.pollId), pollData=JSON.parse(poll.data),choice=required(d.choice,12);
+    if(pollData.kind!=='poll'||poll.status!=='open')fail('This poll is closed.',409);
+    if(!['yes','no','unsure'].includes(choice))fail('Choose a valid answer.');
+    if(one("SELECT id FROM records WHERE tenant=? AND module=? AND owner=? AND json_extract(data,'$.pollId')=? LIMIT 1",u.tenant,m,u.id,poll.id))fail('You already responded to this poll.',409);
+    return own(poll.title,'answered',{kind:'answer',pollId:poll.id,participant:u.name,choice});
+   }
+   return transition(u,m,a,d,{'close-poll':rule(['open'],'closed')});
+  }
+  fail('Unknown module.',404);
+ };
+}

@@ -34,6 +34,7 @@ const paths={
 const icon=(k)=>'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[k]||paths.info)+'</svg>';
 const word=()=>'<a class="wordmark" href="'+(arabic?'/ar/':'/')+'"><svg viewBox="4 8 58 47" aria-hidden="true"><path fill="currentColor" d="M5 54 27 9h12l22 45H46L33 26 19 54Z"/><path fill="var(--accent)" d="M26 43 38 38l5 11-21 5Z"/></svg>Arrow <em>HR</em></a>';
 const defs={
+ ...workforceUI.definitions,
  dashboard:['Overview','نظرة عامة','Your people, operations and latest workspace activity in one place.','فريقك وعملياتك وآخر أنشطة مساحة العمل في مكان واحد.'],
  employees:['Employee records','سجلات الموظفين','A directory for work profiles and organization information.','دليل لملفات العمل والبيانات الإدارية.'],
  attendance:['Check in / out','تسجيل الحضور والانصراف','Clock work sessions and review your browser enrollment.','سجّل جلسات العمل وراجع حالة تسجيل متصفحك.'],
@@ -50,7 +51,7 @@ const defs={
  settings:['Workspace settings','إعدادات مساحة العمل','Control localization, attendance, workweek and default leave policy.','اضبط اللغة والحضور وأيام العمل وسياسة الإجازات الافتراضية.']
 };
 const title=(m)=>L(defs[m][0],defs[m][1]), desc=(m)=>L(defs[m][2],defs[m][3]);
-const groups=[[['Workspace','مساحة العمل'],['dashboard']],[['People','الأفراد'],['employees','lifecycle','skills']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings']]];
+const groups=[[['Workspace','مساحة العمل'],['dashboard']],[['People','الأفراد'],['employees','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings']]];
 const qp=()=>new URLSearchParams(location.search), moduleFromUrl=()=>Object.hasOwn(defs,qp().get('module'))?qp().get('module'):'dashboard';
 let module=moduleFromUrl(), state=null, authMode=qp().has('trial')?'trial':'login', demo=false, search='', page=1;
 const rows=(m)=>state?.records?.[m]??(m==='vacations'?(state?.records?.leave??[]).filter(x=>x.status==='approved'):m==='salary'?state?.records?.payroll??[]:[]);
@@ -74,7 +75,7 @@ const badge=(v)=>{let item=st[v]||[String(v||'—'),String(v||'—'),''];return 
 const btn=(label,command,opt={})=>'<button type="button" class="btn '+(opt.cls||'')+'" data-cmd="'+esc(command)+'" '+(opt.id?'data-id="'+esc(opt.id)+'" ':'')+(opt.iconOnly?'aria-label="'+esc(label)+'" title="'+esc(label)+'" ':'')+'>'+(opt.icon?icon(opt.icon):'')+(opt.iconOnly?'':esc(label))+'</button>';
 const aBtn=(label,m,cls='')=>'<a class="btn '+cls+'" href="'+activePath()+'?module='+esc(m)+'" data-route="'+esc(m)+'">'+esc(label)+'</a>';
 const info=(text,warn=false)=>'<p class="note'+(warn?' warn':'')+'">'+icon('info')+esc(text)+'</p>';
-const controls=()=>btn(theme==='dark'?L('Use light theme','استخدم الوضع الفاتح'):L('Use dark theme','استخدم الوضع الداكن'),'theme',{icon:theme==='dark'?'sun':'moon',iconOnly:true,cls:'icon ghost'})+'<a class="btn ghost" href="'+(arabic?'/portal/':'/portal/ar/')+esc(location.search)+'" lang="'+(arabic?'en':'ar')+'" hreflang="'+(arabic?'en':'ar')+'">'+(arabic?'EN':'العربية')+'</a>';
+const controls=()=>'<a class="portal-lang" href="'+(arabic?'/portal/':'/portal/ar/')+esc(location.search)+'" lang="'+(arabic?'en':'ar')+'" hreflang="'+(arabic?'en':'ar')+'" dir="'+(arabic?'ltr':'rtl')+'" aria-label="'+(arabic?'Switch to English':'التبديل إلى العربية')+'"><img src="/assets/flags/'+(arabic?'us':'eg')+'.svg" alt="" width="28" height="21"></a>'+btn(theme==='dark'?L('Use light theme','استخدم الوضع الفاتح'):L('Use dark theme','استخدم الوضع الداكن'),'theme',{icon:theme==='dark'?'sun':'moon',iconOnly:true,cls:'icon ghost portal-theme'});
 const errMsg=(e)=>e?.message||L('Something went wrong.','حدث خطأ.');
 function flash(message,error=false){$('#announcer').textContent=message;const box=document.createElement('div');box.className='toast'+(error?' error':'');box.textContent=message;$('#toasts').append(box);setTimeout(()=>box.remove(),5200)}
 async function api(path,body){
@@ -87,7 +88,7 @@ async function refresh(){state=await api('state');if(!state?.user)state=null}
 function draw(){
  if(!state?.user){drawAuth();return}
  const u=state.user, company=ws().name||'Arrow HR', name=u.name||u.email||L('User','مستخدم');
- const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='settings'||admin()).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
+ const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>!['settings','recruiting','succession'].includes(m)||admin()).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
  app.innerHTML='<div class="layout" dir="'+(arabic?'rtl':'ltr')+'"><aside class="rail" id="rail"><div class="rail-head">'+word()+'</div><div class="company"><span class="avatar">'+esc(initials(company))+'</span><div><strong>'+esc(company)+'</strong><small class="fine">'+esc(demo?L('Fictional demo workspace','مساحة تجريبية وهمية'):L('Private workspace','مساحة عمل خاصة'))+'</small></div></div><nav class="nav" aria-label="'+esc(L('Modules','الوحدات'))+'">'+nav+'</nav><div class="rail-end">Arrow HR · '+esc(L('Private employee portal','بوابة الموظفين الخاصة'))+'</div></aside><button class="scrim" type="button" data-cmd="nav" aria-label="'+esc(L('Close navigation','إغلاق التنقل'))+'"></button><div class="column"><header class="top"><div class="top-start">'+btn(L('Menu','القائمة'),'nav',{icon:'menu',iconOnly:true,cls:'hamburger icon ghost'})+'<span>'+esc(L('People operations','عمليات الموارد البشرية'))+'</span></div><div class="top-end">'+controls()+'<div class="profile"><span class="avatar">'+esc(initials(name))+'</span><div><strong>'+esc(name)+'</strong><small class="fine">'+esc(({admin:L('Administrator','مدير النظام'),manager:L('Manager','مدير'),employee:L('Employee','موظف')})[role()]||role())+'</small></div></div>'+btn(L('Sign out','تسجيل الخروج'),'logout',{icon:'logout',iconOnly:true,cls:'icon ghost'})+'</div></header><main id="main" class="main">'+screen()+'</main></div></div>';
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
 }
@@ -146,12 +147,52 @@ function recordCard(m,head,opt={}){return card(head,'<div'+(opt.filter?' id="res
 const stat=(n,t,i,sub='')=>'<div class="stat"><span class="cap">'+icon(i)+esc(t)+'</span><b>'+esc(n)+'</b>'+(sub?'<span class="fine">'+esc(sub)+'</span>':'')+'</div>';
 const heading=(m,buttons='')=>'<p class="crumb"><a href="'+activePath()+'?module=dashboard" data-route="dashboard">'+esc(L('Portal','البوابة'))+'</a>　›　'+esc(title(m))+'</p><header class="page-head"><div><h1>'+esc(title(m))+'</h1><p>'+esc(desc(m))+'</p></div>'+(buttons?'<div class="actions">'+buttons+'</div>':'')+'</header>';
 const detail=(pairs)=>'<dl class="detail">'+pairs.map(([k,val])=>'<dt>'+esc(k)+'</dt><dd>'+esc(val??'—')+'</dd>').join('')+'</dl>';
+const dashNum=n=>new Intl.NumberFormat(arabic?'ar-EG':'en-GB').format(n);
+const dashList=items=>'<ul class="dash-legend">'+items.map(([name,n,tone])=>'<li><i class="dash-dot '+tone+'" aria-hidden="true"></i><span>'+esc(name)+'</span><b>'+esc(dashNum(n))+'</b></li>').join('')+'</ul>';
+const dashEmpty=()=>'<p class="dash-empty">'+esc(L('No records to chart yet.','لا توجد سجلات لعرضها بعد.'))+'</p>';
+function dashBars(series){
+ if(!series.some(([,n])=>n))return dashEmpty();
+ const max=Math.max(...series.map(([,n])=>n))*1.1;
+ const step=320/series.length;
+ return '<svg class="dash-plot" viewBox="0 0 340 145" preserveAspectRatio="none" aria-hidden="true">'+[15,55,95,135].map(y=>'<path class="dash-gridline" d="M8 '+y+'H333"/>').join('')+series.map(([label,n,tone],i)=>{const x=arabic?series.length-1-i:i,h=Math.round(119*n/max);return '<rect class="dash-fill '+tone+'" x="'+(17+x*step)+'" y="'+(135-h)+'" width="'+Math.min(22,step-10)+'" height="'+h+'" rx="3"><title>'+esc(label+': '+dashNum(n))+'</title></rect>'}).join('')+'</svg><div class="dash-days">'+series.map(([label,n])=>'<span><small>'+esc(label)+'</small><b>'+esc(dashNum(n))+'</b></span>').join('')+'</div>';
+}
+function dashDonut(series){
+ const total=series.reduce((sum,[,n])=>sum+n,0);
+ if(!total)return dashEmpty();
+ let offset=0;
+ return '<div class="dash-breakdown"><div class="dash-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="dash-track" r="44" cx="60" cy="60"/>'+series.map(([,n,t])=>{const from=offset;offset+=n/total*100;return '<circle class="dash-stroke '+t+'" r="44" cx="60" cy="60" pathLength="100" transform="rotate(-90 60 60)" stroke-dasharray="'+(n/total*100)+' 100" stroke-dashoffset="'+(-from)+'"/>'}).join('')+'</svg><b>'+esc(dashNum(total))+'</b></div>'+dashList(series)+'</div>';
+}
 function dashboard(){
  const employees=rows('employees'), leave=rows('leave'), attendance=rows('attendance'), payroll=rows('payroll'), trial=ws().trialEnds||ws().trialEndsAt;
- const weeks=Array.from({length:7},(_,i)=>{const d=new Date();d.setUTCDate(d.getUTCDate()-6+i);const key=d.toISOString().slice(0,10);return [d,attendance.filter(r=>String(v(r,'date','checkIn','at','timestamp','time')||r.createdAt||'').startsWith(key)).length]});
- const max=Math.max(1,...weeks.map(x=>x[1]));
- const chart='<div class="chart" role="img" aria-label="'+esc(L('Attendance sessions recorded in the past week','حركات الحضور المسجلة خلال الأسبوع الماضي'))+'">'+weeks.map(([d,n])=>'<div class="bar" style="height:'+Math.max(3,Math.round(n/max*100))+'%" title="'+n+'"><span>'+esc(new Intl.DateTimeFormat(arabic?'ar':'en-GB',{weekday:'short'}).format(d))+'</span></div>').join('')+'</div>';
- return heading('dashboard')+'<section class="hero"><div><p class="eyebrow">'+esc(L('Your command center','مركز عملك'))+'</p><h2>'+esc(ws().name||'Arrow HR')+'</h2><p>'+esc(L('Manage your team, daily operations and approvals in one secure workspace.','أدر فريقك والعمليات اليومية والموافقات في مساحة عمل واحدة.'))+'</p></div><div class="actions">'+aBtn(L('Go to time clock','اذهب إلى تسجيل الحضور'),'attendance','primary')+'</div></section>'+(trial?info(L('Trial end: ','نهاية الفترة التجريبية: ')+date(trial)):'')+'<div class="stats">'+stat(employees.length,L('Employees visible to you','الموظفون الظاهرون لك'),'employees')+stat(attendance.length,L('Attendance sessions','حركات الحضور'),'attendance')+stat(leave.filter(r=>r.status==='pending').length,L('Pending leave','إجازات قيد المراجعة'),'leave')+stat(payroll.filter(r=>r.status==='draft').length,L('Payroll drafts','مسودات الرواتب'),'payroll')+'</div><div class="cols">'+card(L('Attendance activity','نشاط الحضور'),chart,{sub:L('Last seven days · attendance sessions','آخر سبعة أيام · الحركات المسجلة')})+card(L('Workspace summary','ملخص مساحة العمل'),detail([[L('Time zone','المنطقة الزمنية'),cfg().timezone||'—'],[L('Default currency','العملة الافتراضية'),cfg().currency||'—'],[L('Learning records','دورات التدريب'),rows('academy').length],[L('Active projects','المشاريع النشطة'),rows('projects').filter(x=>x.status==='active').length]]))+'</div>'+recordCard('leave',L('Recent leave requests','طلبات الإجازة الأخيرة'),{limit:4,right:aBtn(L('See all','عرض الكل'),'leave','sm')});
+ const actual=attendance.filter(r=>r.status==='checked-in'||r.status==='complete');
+ let zone=cfg().timezone||'UTC', keyFormat;
+ try{keyFormat=new Intl.DateTimeFormat('en',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})}catch{zone='UTC';keyFormat=new Intl.DateTimeFormat('en',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})}
+ const dp=Object.fromEntries(keyFormat.formatToParts(new Date()).map(x=>[x.type,x.value])), end=Date.UTC(+dp.year,+dp.month-1,+dp.day);
+ const weekday=new Intl.DateTimeFormat(arabic?'ar-EG':'en-GB',{weekday:'short',timeZone:'UTC'});
+ const tally=new Map();
+ for(const r of actual){const day=String(v(r,'date')||r.createdAt||'').slice(0,10);tally.set(day,(tally.get(day)||0)+1)}
+ const week=Array.from({length:7},(_,i)=>{const d=new Date(end-(6-i)*86400000);return [weekday.format(d),tally.get(d.toISOString().slice(0,10))||0,'purple']});
+ const buckets=(rs,types)=>{
+  const counts=new Map();for(const r of rs)counts.set(r.status,(counts.get(r.status)||0)+1);
+  return types.map(([key,en,ar,t])=>[L(en,ar),key==='other'?rs.length-types.reduce((n,[k])=>n+(k==='other'?0:counts.get(k)||0),0):counts.get(key)||0,t]);
+ };
+ const leaveSeries=buckets(leave,[['approved','Approved','معتمدة','teal'],['pending','Pending','قيد المراجعة','purple'],['rejected','Declined','مرفوضة','amber'],['other','Other','أخرى','grey']]);
+ const dept=new Map();for(const r of employees){const name=String(v(r,'department')||L('Unassigned','دون قسم'));dept.set(name,(dept.get(name)||0)+1)}
+ const dsort=[...dept].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+ const depts=dsort.slice(0,4);if(dsort.length>4)depts.push([L('Other departments','أقسام أخرى'),dsort.slice(4).reduce((n,[,k])=>n+k,0)]);
+ const punchSeries=buckets(attendance,[['complete','Checked out','تم تسجيل الانصراف','teal'],['checked-in','Checked in','تم تسجيل الحضور','purple'],['exception-requested','Exception pending','استثناء قيد المراجعة','amber'],['other','Other records','سجلات أخرى','grey']]);
+ const all=xs=>xs.length;
+ const latest=[...leave].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).slice(0,4);
+ const feed='<ul class="dash-feed">'+latest.map(r=>'<li><div><strong>'+esc(display(r))+'</strong><small>'+date(r.createdAt)+'</small></div>'+badge(r.status)+'</li>').join('')+'</ul>';
+ return heading('dashboard',aBtn(L('Time clock','ساعة الحضور'),'attendance','primary'))+
+ '<div class="dash-scope"><span>'+esc(L('Overview · records you can access','نظرة عامة · السجلات المتاحة لك'))+'</span><span>'+esc(zone)+'</span></div>'+
+ (trial?info(L('Trial end: ','نهاية الفترة التجريبية: ')+date(trial)):'')+
+ '<div class="stats dash-stats">'+stat(dashNum(all(employees)),L('Employee records','سجلات الموظفين'),'employees')+stat(dashNum(all(actual)),L('Attendance sessions','جلسات الحضور'),'attendance')+stat(dashNum(leave.filter(r=>r.status==='pending').length),L('Pending leave','إجازات قيد المراجعة'),'leave')+(admin()?stat(dashNum(payroll.filter(r=>r.status==='draft').length),L('Payroll drafts','مسودات الرواتب'),'payroll'):stat(dashNum(all(leave)),L('Leave requests','طلبات الإجازة'),'leave'))+'</div>'+
+ '<div class="dash-grid">'+card(L('Attendance activity','نشاط الحضور'),dashBars(week),{sub:L('Check-ins by work date · last 7 days','تسجيلات الحضور حسب تاريخ العمل · آخر ٧ أيام')})+
+ card(L('Leave breakdown','حالات الإجازات'),dashDonut(leaveSeries),{sub:L('Requests grouped by status','الطلبات بحسب الحالة')})+
+ card(L('Employees by department','الموظفون حسب القسم'),depts.length?'<div class="dash-depts">'+depts.map(([label,n])=>'<div><span>'+esc(label)+'</span><progress aria-label="'+esc(label)+'" value="'+n+'" max="'+employees.length+'"></progress><b>'+esc(dashNum(n))+'</b></div>').join('')+'</div>':dashEmpty(),{sub:L('Most represented departments in your view','الأقسام الأكثر ظهورًا في سجلاتك')})+
+ card(L('Attendance record status','حالات سجلات الحضور'),dashDonut(punchSeries),{sub:L('Sessions and exceptions','الجلسات والاستثناءات')})+'</div>'+
+ card(L('Recent leave activity','نشاط الإجازات الأخير'),latest.length?feed:dashEmpty(),{right:aBtn(L('Open leave','عرض الإجازات'),'leave','sm')});
 }
 function attendance(){
  const policy=cfg(), onsite=policy.attendanceMode==='onsite', required=Boolean(policy.deviceRequired), current=rows('attendance');
@@ -159,6 +200,7 @@ function attendance(){
 }
 function screen(){
  const m=module;
+ if(Object.hasOwn(workforceUI.definitions,m))return workforceUI.render(m,{L,esc,rows,admin,elevated,heading,info,card,btn});
  if(m==='dashboard')return dashboard();
  if(m==='attendance')return attendance();
  if(m==='settings')return settingsPage();
@@ -280,7 +322,8 @@ function navToggle(close=false){
  if(open)$('#rail a[aria-current="page"]')?.focus();else toggle?.focus();
 }
 async function command(el){
- const [c,m]=el.dataset.cmd.split('@');const id=el.dataset.id;const record=id?listFor(m).find(x=>x.id===id):null;
+ const [c,m]=el.dataset.cmd.split('@');const id=el.dataset.id;
+ if(c.startsWith('workforce:'))return doAction(m,c.slice(10),c==='workforce:request-benefit'?{planId:id}:{id});const record=id?listFor(m).find(x=>x.id===id):null;
  if(c==='theme'){theme=theme==='dark'?'light':'dark';save('theme',theme);themeRoot();draw();$('.top [data-cmd=theme], .auth-top [data-cmd=theme]')?.focus();return}
  if(c==='nav'){navToggle();return}
  if(c==='close-dialog'){modal.close();return}
@@ -308,7 +351,8 @@ document.addEventListener('click',async(e)=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('.layout.open'))navToggle(true)});
 document.addEventListener('submit',async(e)=>{
- const f=e.target;if(!['auth-form','edit-form','salary-form','settings-form'].includes(f.id))return;
+ const f=e.target;if(f.dataset.workforceModule){e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit?.disabled)return;busy(submit,true);try{await doAction(f.dataset.workforceModule,f.dataset.workforceAction,formObj(f))}catch(e){$('.msg-error',f).textContent=errMsg(e)}finally{busy(submit,false)}return}
+ if(!['auth-form','edit-form','salary-form','settings-form'].includes(f.id))return;
  e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit?.disabled)return;
  const out=formObj(f);busy(submit,true);
  const error=$('.msg-error',f);if(error)error.textContent='';

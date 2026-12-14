@@ -17,3 +17,35 @@
 @font-face{font-family:Cairo;src:url('/assets/fonts/cairo-arabic.woff2');font-weight:200 1000;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
 @font-face{font-family:Cairo;src:url('/assets/fonts/cairo-latin.woff2');font-weight:200 1000;font-display:swap;unicode-range:U+0000-024F,U+2000-206F}
 :root[lang=ar] :is(h1,h2,h3,.wordmark,.eyebrow,.nav-label){letter-spacing:0}
+
+/* Arrow flag control and the operations dashboard. */
+.portal-lang{display:inline-grid;place-items:center;min-inline-size:39px;min-block-size:36px;border-radius:7px;text-decoration:none}
+.portal-lang:hover{background:var(--sub)}.portal-lang img{display:block;border-radius:2px}.btn.portal-theme{border-color:transparent}
+.dash-scope{display:flex;justify-content:space-between;gap:12px;font-size:.78rem;color:var(--muted);margin-block:0 10px}
+.dash-stats .stat{border-radius:12px}.dash-stats .stat b{font-family:var(--heading);font-variant-numeric:tabular-nums;font-size:clamp(1.5rem,2.6vw,2.2rem)}
+.dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-block:12px}
+.dash-grid>.card{min-width:0;margin:0}.dash-grid .card-body{padding-block:15px}.dash-empty{display:grid;place-items:center;text-align:center;min-block-size:116px;color:var(--muted)}
+.dash-plot{inline-size:100%;block-size:135px;display:block}.dash-gridline{stroke:var(--line);fill:none}.dash-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;gap:3px}.dash-days span{display:grid;line-height:1.25}.dash-days small,.dash-feed small{color:var(--muted)}
+.dash-breakdown{display:grid;grid-template-columns:minmax(83px,123px) 1fr;align-items:center;gap:12px}.dash-ring{display:grid;place-items:center;position:relative}.dash-ring svg{inline-size:100%;display:block}.dash-ring b{position:absolute;font-size:1.5rem;font-variant-numeric:tabular-nums}
+.dash-ring circle{fill:none;stroke-width:10}.dash-track{stroke:var(--line)}.dash-stroke{stroke:var(--series)}.dash-fill{fill:var(--series)}.purple{--series:var(--accent)}.teal{--series:var(--good)}.amber{--series:var(--warn)}.grey{--series:var(--faint)}
+.dash-legend,.dash-feed{list-style:none;margin:0;padding:0}.dash-legend li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;margin-block:6px}.dash-dot{background:var(--series);border-radius:50%;inline-size:8px;block-size:8px}
+.dash-depts{display:grid;gap:11px}.dash-depts>div{display:grid;grid-template-columns:minmax(60px,1fr) 1fr auto;align-items:center;gap:8px}.dash-depts progress{accent-color:var(--accent);inline-size:100%;min-inline-size:0;block-size:10px}
+.dash-feed li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-block:8px}.dash-feed li+li{border-block-start:1px solid var(--line)}.dash-feed small{display:block;margin-block-start:2px}
+@media(max-width:650px){.dash-grid{grid-template-columns:1fr}.dash-plot{block-size:115px}.portal-lang{min-inline-size:34px}}
+.dash-depts>div>span,.dash-legend li>span,.dash-feed strong{overflow-wrap:anywhere}
+
+/* Workflow pages use the same fields, panel rhythm and themes as the workspace. */
+.wf-forms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;align-items:start}
+.workforce-page .card{min-width:0}
+.workforce-page form[data-workforce-module]{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.workforce-page form[data-workforce-module]>.wf-wide,.workforce-page form[data-workforce-module]>.msg-error{grid-column:1/-1}
+.workforce-page form[data-workforce-module]>.msg-error:empty{display:none}
+.workforce-page form[data-workforce-module]>button{grid-column:1/-1;justify-self:start}
+.workforce-page .tile{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0;overflow-wrap:anywhere}
+.workforce-page .tile+.tile{margin-block-start:10px}
+.workforce-page .tile h3{margin:0 0 6px}
+.workforce-page .tile .wf-state{display:inline-flex;margin:0 0 8px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);font-size:.74rem;font-weight:700;color:var(--muted)}
+.workforce-page .tile p:not(.wf-state){margin-block:6px}
+.workforce-page .tile .row{flex-wrap:wrap;margin-block-start:8px}
+.workforce-page textarea{resize:vertical;min-block-size:86px}
+@media(max-width:650px){.workforce-page form[data-workforce-module]{grid-template-columns:minmax(0,1fr)}}

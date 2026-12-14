@@ -1,0 +1,26 @@
+# Arrow HR: pilot module status
+
+The public portal is invitation-only. The gallery uses screenshots from a separate, local sample tenant. It does not contain production employee or applicant data.
+
+| Area | In the pilot | Not part of this release |
+| --- | --- | --- |
+| HRIS | Employee records, organisation fields, role-based access | Multi-entity administration, document vault and enterprise retention workflows |
+| Payroll and expenses | Draft estimates, approval and locking; internal expense claims and decisions | Payouts, statutory reporting, tax or pension engines, payment integrations |
+| Time and leave | Location and browser-enrolment rules, punch register, attendance reports, employee requests, manager approvals | Hardware clocks, shift scheduling and multi-company policy routing |
+| Benefits | Enrollment windows, employee requests, administrator decisions | Carrier integrations, dependent records and life-event eligibility |
+| Recruiting | Internal requisitions and a manual candidate pipeline | Public careers site, job boards, automated screening, scheduling and offer delivery |
+| Lifecycle | Onboarding, changes and offboarding records | Automated provisioning, access revocation or final settlements |
+| Self-service | Employee attendance, leave, expenses, benefits, cases and assigned reviews | Employee self-serve payroll statements, full manager service catalog |
+| Performance | Assigned reviews, employee reflection and manager or HR feedback | Goal cascades, ratings, 360-degree reviews or automated decisions |
+| Learning | Course records and progress | Content delivery, certifications and integrations |
+| Succession | Admin-only critical-role nominations and readiness steps | Automatic selection, mobility matching and succession simulations |
+| Analytics | Four role-scoped dashboard charts and attendance reporting | Cross-entity reporting, headcount forecasting and analytics exports |
+| Engagement and relations | Identified internal polls and private case intake/review | Anonymous surveys, open-text surveys, recognition and external reporting |
+
+## Release checks
+
+- Verify the dashboard and both Arrow language flags at desktop and mobile widths. Changing language must preserve sign-in and the current module.
+- Check that IDs, private case details, review reflections, claims, candidate records and identified poll answers are limited to their tenant and intended roles.
+- Only approved pilot screenshots may appear on the public website. Capture from a local ephemeral workspace, never a production account.
+- The workspace currently uses a capped recent-record feed. A large-organisation production rollout needs server-side pagination, retention controls, broader role separation, load tests and audited operational procedures before making capacity commitments.
+- Keep live payroll and external carrier, board and payment integrations disabled until scope, provider access, jurisdiction and tests are agreed.
