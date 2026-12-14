@@ -22,7 +22,7 @@ const handoffUI=(()=>{
   const selector=(name,title,all,choices)=>'<label class="field">'+title+'<select name="'+name+'"><option value="all">'+all+'</option>'+Object.entries(choices).map(([v,label])=>'<option value="'+esc(v)+'">'+t(...label)+'</option>').join('')+'</select></label>';
   const filters='<form id="handoff-filters" class="handoff-filters" aria-label="'+t('Filter workflows','تصفية مهام سير العمل')+'">'+selector('state',t('Status','الحالة'),t('All statuses','كل الحالات'),states)+selector('kind',t('Workflow','نوع المهام'),t('All workflows','كل المهام'),kinds)+'</form>';
   const panel='<section id="handoff-page">'+info(L('These are internal tasks. They do not issue payments, file reports or send external messages.','هذه مهام داخلية. لا تُستخدم لصرف المدفوعات أو تقديم الإقرارات أو إرسال الرسائل الخارجية.'))+
-   (admin?'':info(L('You see only tasks assigned to you for people currently reporting to you. An administrator completes the final review.','تظهر فقط المهام المكلّف بها للموظفين الذين يتبعون لك حاليًا. يتم المراجعة النهائية بواسطة مدير النظام.')))+
+   (admin?info(L('Legal entity snapshots on leave and attendance reviews are for reporting only. They do not change who reviews tasks or how payroll runs.','الكيان القانوني المحفوظ في مراجعات الإجازات والحضور مخصّص للتقارير فقط. ولا يغيّر المسؤول عن المراجعة أو طريقة معالجة الرواتب.')):info(L('You see only tasks assigned to you for people currently reporting to you. An administrator completes the final review.','تظهر فقط المهام المكلّف بها للموظفين الذين يتبعون لك حاليًا. يتم المراجعة النهائية بواسطة مدير النظام.')))+
    card(L('Tasks','المهام'),filters+'<p id="handoff-status" class="handoff-status" role="status" aria-live="polite">'+t('Loading tasks…','جارٍ تحميل المهام…')+'</p><div id="handoff-results" aria-busy="true"></div>')+
    (admin?card(L('Automatic handoffs','الانتقالات التلقائية للمهام'),'<div id="handoff-settings"><p class="muted">'+t('Loading settings…','جارٍ تحميل الإعدادات…')+'</p></div>'):'')+'</section>';
   return heading('workflow')+panel;
@@ -46,6 +46,32 @@ const handoffUI=(()=>{
    const controls=Object.entries(flags).map(([key,[en,ar,description,descriptionAr]])=>'<label class="handoff-toggle"><input type="checkbox" name="'+key+'"'+(values[key]===true?' checked':'')+'><span><strong>'+t(en,ar)+'</strong><small>'+t(description,descriptionAr)+'</small></span><span class="handoff-indicator" aria-hidden="true"></span></label>').join('');
    settingsRoot.innerHTML=settingsCopy+'<form id="handoff-settings-form" class="form">'+controls+errorBox()+'<div class="form-end"><button type="submit" class="btn primary">'+t('Review changes','مراجعة التغييرات')+'</button></div></form><div id="handoff-preview"></div>';
   }
+  function entityAttribution(item,data){
+   if(!admin||data.canAdmin!==true||!['leave-payroll-review','attendance-payroll-review'].includes(item.kind))return '';
+   const value=item.entityAttribution;
+   if(!value)return '';
+   const labels={
+    attributed:['Legal entity recorded','الكيان القانوني محفوظ'],
+    unassigned:['Assignment needs review','يحتاج التعيين إلى مراجعة'],
+    mixed:['Assignment needs review','يحتاج التعيين إلى مراجعة'],
+    unresolved:['Assignment needs review','يحتاج التعيين إلى مراجعة'],
+    legacy:['Not recorded','غير مسجّل']
+   };
+   const descriptions={
+    unassigned:['No matching employment assignment was found for the work dates.','لم يُعثر على تعيين وظيفي مطابق لتواريخ العمل.'],
+    mixed:['The work dates do not resolve to one legal entity.','لا ترتبط تواريخ العمل بكيان قانوني واحد.'],
+    unresolved:['The source record or assignment history could not establish one legal entity for the full date range.','لم يمكن تحديد كيان قانوني واحد لكامل الفترة من سجل المصدر أو سجل التعيينات.'],
+    legacy:['The source record predates legal entity reporting. Its history was not changed.','أُنشئ سجل المصدر قبل إتاحة تقارير الكيانات القانونية، ولم يُعدّل تاريخه.']
+   };
+   if(!Object.hasOwn(labels,value.status))return '';
+   let detail='';
+   if(value.status==='attributed'&&value.name){
+    let country=value.country||'';
+    if(/^[A-Z]{2}$/.test(country)){try{country=new Intl.DisplayNames([arabic?'ar-EG':'en-GB'],{type:'region'}).of(country)}catch{}}
+    detail='<span><bdi>'+esc(value.name)+'</bdi>'+(value.code?' · <bdi>'+esc(value.code)+'</bdi>':'')+(country?' · <bdi>'+esc(country)+'</bdi>':'')+'</span>';
+   }else if(descriptions[value.status])detail='<span>'+t(...descriptions[value.status])+'</span>';
+   return '<div class="handoff-entity-attribution"><p><strong>'+t('Legal entity snapshot','الكيان القانوني عند تسجيل الطلب')+'</strong> <span class="badge '+(value.status==='attributed'?'good':value.status==='legacy'?'':'warn')+'">'+t(...labels[value.status])+'</span></p>'+(detail?'<p class="muted">'+detail+'</p>':'')+'</div>';
+  }
   function row(item,data){
    const label=kinds[item.kind]||[item.kind,item.kind], state=states[item.state]||[item.state,item.state];
    const action=item.canAct===true&&(item.state!=='ready'||item.canComplete===true)?transitions[item.state]:null;
@@ -58,7 +84,7 @@ const handoffUI=(()=>{
    const separation=data.canAdmin&&item.state==='ready'&&item.canComplete!==true?'<p class="muted">'+t('A separate administrator must complete this review.','يجب أن يُكمل المراجعة مدير نظام آخر.')+'</p>':'';
    const audit=stages.filter(([key])=>plainDate(item[key])).map(([key,en,ar])=>'<li><span>'+t(en,ar)+'</span>'+time(item[key])+'</li>').join('');
    return '<article class="handoff-item"><div class="handoff-item-head"><div><h3>'+t(...label)+'</h3><p>'+t('Assigned to: ','مسندة إلى: ')+esc(item.assignedName||L('Nobody yet','لم تُسند بعد'))+'</p></div><span class="badge '+(item.state==='completed'?'good':item.state==='ready'?'warn':'accent')+'">'+t(...state)+'</span></div>'+
-    (audit?'<details class="handoff-history"><summary>'+t('Progress history','سجل التقدّم')+'</summary><ol>'+audit+'</ol></details>':'')+
+    entityAttribution(item,data)+(audit?'<details class="handoff-history"><summary>'+t('Progress history','سجل التقدّم')+'</summary><ol>'+audit+'</ol></details>':'')+
     ((source||linked)?'<div class="actions">'+source+linked+'</div>':'')+
     ((assignment||actionForm)?'<div class="handoff-actions">'+assignment+actionForm+'</div>':'')+separation+'</article>';
   }

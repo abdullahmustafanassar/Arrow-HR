@@ -13,14 +13,14 @@ const entityUI=(()=>{
  const statuses={active:['Active','نشط'],archived:['Archived','مؤرشف'],current:['Current','حالي'],scheduled:['Scheduled','مجدول'],ended:['Ended','منتهٍ'],cancelled:['Cancelled','ملغى']};
  const newNames={entities:['Add legal entity','إضافة كيان قانوني'],positions:['Add position','إضافة منصب'],assignments:['Assign a position','تعيين منصب']};
  const editNames={entities:['Edit legal entity','تعديل كيان قانوني'],positions:['Edit position','تعديل منصب'],assignments:['End assignment','إنهاء التعيين']};
- function render(view,{L,esc,heading,info,card,activePath,admin}){
-  if(!admin)return heading(view)+info(L('Only workspace administrators can access this register.','يمكن لمديري مساحة العمل فقط الوصول إلى هذا السجل.'));
-  const t=(en,ar)=>esc(L(en,ar)), list=view==='assignments'?['current','scheduled','ended','cancelled']:['active','archived'];
-  const nav='<nav class="actions entity-tabs" aria-label="'+t('Organisation registers','سجلات المؤسسة')+'">'+Object.entries(definitions).map(([id,d])=>'<a class="btn sm '+(id===view?'primary':'ghost')+'" href="'+activePath()+'?module='+id+'" data-route="'+id+'"'+(id===view?' aria-current="page"':'')+'>'+t(...d.slice(0,2))+'</a>').join('')+'</nav>';
-  return heading(view)+'<section id="entity-page">'+nav+info(L('These records describe employment structure. They do not change access permissions, workspace policy or payroll.','تصف هذه السجلات الهيكل الوظيفي، ولا تُغيّر صلاحيات الوصول أو سياسة مساحة العمل أو الرواتب.'))+
+ function render(view,{L,esc,heading,info,card,activePath,admin,canRead}){
+  if(!canRead)return heading(view)+info(L('You have no access to this register. An administrator can grant managers read-only access to an individual entity and its positions, but not employment assignments.','ليس لديك صلاحية لهذا السجل. يمكن لمدير النظام منح المديرين صلاحية القراءة لكيان محدد ومناصبه فقط، وليس للتعيينات الوظيفية.'));
+  const t=(en,ar)=>esc(L(en,ar)), list=!admin?['active']:view==='assignments'?['current','scheduled','ended','cancelled']:['active','archived'];
+  const nav='<nav class="actions entity-tabs" aria-label="'+t('Organisation registers','سجلات المؤسسة')+'">'+Object.entries(definitions).filter(([id])=>admin||id!=='assignments').map(([id,d])=>'<a class="btn sm '+(id===view?'primary':'ghost')+'" href="'+activePath()+'?module='+id+'" data-route="'+id+'"'+(id===view?' aria-current="page"':'')+'>'+t(...d.slice(0,2))+'</a>').join('')+'</nav>';
+  return heading(view)+'<section id="entity-page">'+nav+(admin?(view==='entities'?'<p><a class="btn sm" href="'+activePath()+'?module=entity-access" data-route="entity-access">'+t('Manage entity access','إدارة الوصول للكيانات')+'</a></p>':''):info(L('Your read-only access covers only the entity explicitly granted to you and its positions. It does not include other entities, subsidiaries, employee assignments, or payroll.','تقتصر صلاحية القراءة على الكيان الممنوح لك صراحةً ومناصبه فقط. ولا تشمل كيانات أخرى أو الشركات التابعة أو تعيينات الموظفين أو الرواتب.')))+info(L('These records describe employment structure. They do not change access permissions, workspace policy or payroll.','تصف هذه السجلات الهيكل الوظيفي، ولا تُغيّر صلاحيات الوصول أو سياسة مساحة العمل أو الرواتب.'))+
    card(t(...definitions[view].slice(0,2)),'<form class="entity-filters" id="entity-filters"><label class="field">'+t('Search register','البحث في السجل')+'<input name="q" type="search" maxlength="120" autocomplete="off"></label><label class="field">'+t('Status','الحالة')+'<select name="status"><option value="all">'+t('All statuses','كل الحالات')+'</option>'+list.map(k=>'<option value="'+k+'">'+t(...statuses[k])+'</option>').join('')+'</select></label><button class="btn" type="submit">'+t('Search','بحث')+'</button></form><div class="entity-new"><button type="button" class="btn primary" id="entity-create" hidden>'+t(...newNames[view])+'</button></div><p id="entity-status" role="status" aria-live="polite">'+t('Loading register…','جارٍ تحميل السجل…')+'</p><div id="entity-results" aria-busy="true"></div>')+'</section>';
  }
- function mount(view,{L,esc,api,flash,arabic,date,field,dialog,modal,entityDepartments,employeeLabel}){
+ function mount(view,{L,esc,api,flash,arabic,date,field,dialog,modal,entityDepartments,employeeLabel,admin}){
   const page=document.querySelector('#entity-page');if(!page)return;
   const t=(en,ar)=>esc(L(en,ar)), query=s=>page.querySelector(s), results=query('#entity-results'), status=query('#entity-status'), create=query('#entity-create'), filter=query('#entity-filters');
   const routeParams=new URLSearchParams(location.search);
@@ -33,14 +33,16 @@ const entityUI=(()=>{
   const button=(op,label,id)=>'<button type="button" class="btn sm'+(op==='archive'?' danger':'')+'" data-entity-op="'+op+'" data-record="'+esc(id)+'">'+t(...label)+'</button>';
   const related=(view,id,label)=>'<a class="btn sm ghost" href="'+esc(location.pathname)+'?module='+view+'&amp;entityId='+encodeURIComponent(id)+'">'+t(...label)+'</a>';
   function draw(){
-   const heading=columns[view].map(([,en,ar])=>'<th scope="col">'+t(en,ar)+'</th>').join('')+'<th scope="col">'+t('Status','الحالة')+'</th><th scope="col">'+t('Actions','الإجراءات')+'</th>';
-   results.innerHTML=items.length?'<div class="scroll entity-scroll" role="region" tabindex="0" aria-label="'+t(...definitions[view].slice(0,2))+'"><table><thead><tr>'+heading+'</tr></thead><tbody>'+items.map(r=>'<tr>'+columns[view].map(([key],i)=>{
+   const showActions=admin||view==='entities';
+   const visibleColumns=columns[view].filter(([key])=>admin||!['departmentName','parentName'].includes(key));
+   const heading=visibleColumns.map(([,en,ar])=>'<th scope="col">'+t(en,ar)+'</th>').join('')+'<th scope="col">'+t('Status','الحالة')+'</th>'+(showActions?'<th scope="col">'+t('Actions','الإجراءات')+'</th>':'');
+   results.innerHTML=items.length?'<div class="scroll entity-scroll" role="region" tabindex="0" aria-label="'+t(...definitions[view].slice(0,2))+'"><table><thead><tr>'+heading+'</tr></thead><tbody>'+items.map(r=>'<tr>'+visibleColumns.map(([key],i)=>{
     const val=r[key];let text=val?'<bdi>'+esc(val)+'</bdi>':'—';
     if(val&&['activeFrom','effectiveFrom','effectiveTo'].includes(key))text='<time datetime="'+esc(val)+'">'+date(val)+'</time>';
     if(key==='country'&&val&&/^[A-Z]{2}$/.test(val)){try{text=esc(new Intl.DisplayNames([locale],{type:'region'}).of(val))+' <bdi>'+esc(val)+'</bdi>'}catch{}}
     return i===0?'<th scope="row" class="entity-name">'+text+'</th>':'<td>'+text+'</td>';
-   }).join('')+'<td><span class="badge '+(r.status==='active'||r.status==='current'?'good':r.status==='scheduled'?'warn':'')+'">'+t(...(statuses[r.status]||[r.status,r.status]))+'</span></td><td><div class="actions">'+
-    (view==='entities'?related('positions',r.id,['View positions','عرض المناصب'])+related('assignments',r.id,['View assignments','عرض التعيينات']):'')+(!canEdit?'':view==='assignments'?(['current','scheduled'].includes(r.status)?button('end',editNames.assignments,r.id)+(r.status==='scheduled'?button('cancel-assignment',['Cancel scheduled assignment','إلغاء التعيين المجدول'],r.id):''):''):(r.status==='active'?button('edit',editNames[view],r.id)+button('archive',['Archive','أرشفة'],r.id):''))+'</div></td></tr>').join('')+'</tbody></table></div>':'<p class="empty">'+t('No records match these filters.','لا توجد سجلات مطابقة لهذه المرشحات.')+'</p>';
+   }).join('')+'<td><span class="badge '+(r.status==='active'||r.status==='current'?'good':r.status==='scheduled'?'warn':'')+'">'+t(...(statuses[r.status]||[r.status,r.status]))+'</span></td>'+(showActions?'<td><div class="actions">'+
+    (view==='entities'?related('positions',r.id,['View positions','عرض المناصب'])+(admin?related('assignments',r.id,['View assignments','عرض التعيينات']):''):'')+(!canEdit?'':view==='assignments'?(['current','scheduled'].includes(r.status)?button('end',editNames.assignments,r.id)+(r.status==='scheduled'?button('cancel-assignment',['Cancel scheduled assignment','إلغاء التعيين المجدول'],r.id):''):''):(r.status==='active'?button('edit',editNames[view],r.id)+button('archive',['Archive','أرشفة'],r.id):''))+'</div></td>':'')+'</tr>').join('')+'</tbody></table></div>':'<p class="empty">'+t('No records match these filters.','لا توجد سجلات مطابقة لهذه المرشحات.')+'</p>';
    if(prev.length||next)results.insertAdjacentHTML('beforeend','<div class="table-meta"><span>'+t('Page','صفحة')+' '+new Intl.NumberFormat(locale).format(prev.length+1)+'</span><div class="actions"><button class="btn sm" type="button" data-entity-page="prev"'+(prev.length?'':' disabled')+'>'+t('Previous','السابق')+'</button><button class="btn sm" type="button" data-entity-page="next"'+(next?'':' disabled')+'>'+t('Next','التالي')+'</button></div></div>');
   }
   async function load(focus=false){
@@ -48,7 +50,7 @@ const entityUI=(()=>{
    status.textContent=L('Loading register…','جارٍ تحميل السجل…');results.setAttribute('aria-busy','true');results.replaceChildren();create.hidden=true;
    try{
     const data=await api('legal-entities?'+params);if(mark!==serial||!page.isConnected)return;
-    items=data.items||[];today=data.today||'';next=data.nextCursor||'';canEdit=data.canEdit!==false;draw();create.hidden=!canEdit;
+    items=data.items||[];today=data.today||'';next=data.nextCursor||'';canEdit=admin&&data.canEdit!==false;draw();create.hidden=!canEdit;
     status.textContent=items.length?L('Showing '+items.length+' records on this page.','عدد السجلات في هذه الصفحة: '+new Intl.NumberFormat(locale).format(items.length)):L('No records on this page.','لا توجد سجلات في هذه الصفحة.');
    }catch(e){
     if(mark!==serial||!page.isConnected)return;status.textContent=error(e);results.replaceChildren();
