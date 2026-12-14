@@ -1,3 +1,5 @@
+import {employeeDirectorySchema,makeEmployeeDirectory} from './employee-directory.mjs';
+import {entitySchema,makeLegalEntities} from './legal-entities.mjs';
 import {workflowSchema,makeEnterpriseWorkflows} from './enterprise-workflows.mjs';
 import {makeEmployeeProfiles,profileFields,profileValue,photoRequestLimit} from './employee-profile.mjs';
 import {buildOrganisation} from './organisation.mjs';
@@ -22,8 +24,10 @@ CREATE TABLE IF NOT EXISTS org_departments(tenant TEXT NOT NULL REFERENCES works
 CREATE INDEX IF NOT EXISTS org_departments_scope ON org_departments(tenant,archived_at,name_key);
 CREATE TABLE IF NOT EXISTS employee_photos(tenant TEXT NOT NULL REFERENCES workspaces(id),employee_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,employee_id));
 ${workflowSchema}
+${entitySchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
+db.exec(employeeDirectorySchema);
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
 const tx=transaction;
 const now=()=>new Date().toISOString(),id=randomUUID,random=()=>randomBytes(32).toString('hex'),hash=x=>createHash('sha256').update(x).digest('hex');
@@ -58,9 +62,12 @@ function change(u,r,status,data=JSON.parse(r.data),title=r.title){run('UPDATE re
 function find(u,m,v){const r=one('SELECT * FROM records WHERE tenant=? AND module=? AND id=? AND status!=?',u.tenant,m,txt(v,64),'archived');if(!r)fail('Record not found.',404);return r;}
 function team(u,employeeId){if(u.role==='admin')return true;if(u.role!=='manager'||!employeeId)return false;const r=one("SELECT data FROM records WHERE tenant=? AND module='employees' AND id=? AND status!='archived'",u.tenant,employeeId);return !!r&&JSON.parse(r.data).managerId===u.id;}
 function teamUser(u,owner){return u.role==='admin'||team(u,one('SELECT employee_id FROM users WHERE tenant=? AND id=?',u.tenant,owner||'')?.employee_id);}
+const legalEntities=makeLegalEntities({all,one,run,access,fail,txt,dt,id,now,sign,equal,find,localDay});
 const organisation=buildOrganisation({all,one,run,id,now,find,change,txt,fail,access});
 const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,now,id,sign,equal,add,find,teamUser});
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
+const directoryShell=(u,w)=>({directoryOnly:true,user:user(u),workspace:org(w,u),records:{}});
+const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
 function state(u,w){
  const profileInfo=profiles.metadata(u);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
@@ -259,6 +266,7 @@ function edit(u,m,a,d,passwordDigest){
  }
  const r=find(u,m,d.id);
  if(a==='archive'){
+  if(m==='employees'&&legalEntities.employeeOpen(u.tenant,r.id,JSON.parse(one('SELECT settings FROM workspaces WHERE id=?',u.tenant).settings)))fail('End or cancel active and scheduled position assignments before archiving this employee.',409);
   if(m==='employees'&&one('SELECT id FROM org_departments WHERE tenant=? AND lead_employee_id=? AND archived_at IS NULL',u.tenant,r.id))fail('Replace this employee as department lead before archiving.',409);
   if(m==='employees'&&one("SELECT 1 FROM records e JOIN users u ON u.tenant=e.tenant AND u.id=json_extract(e.data,'$.managerId') WHERE e.tenant=? AND e.module='employees' AND e.status!='archived' AND u.employee_id=? LIMIT 1",u.tenant,r.id))fail('Reassign this employee’s direct reports before archiving.',409);
   if(m==='employees'&&one('SELECT u.id FROM users u WHERE u.tenant=? AND u.employee_id=? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
@@ -285,7 +293,8 @@ const workforce=buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
 function action(req,res,u,w,m,a,d,passwordDigest){
  if(Date.parse(w.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
  const s=JSON.parse(w.settings);let x;
- if(m==='workflow')x=enterpriseWorkflows.act(u,a,d);
+ if(m==='legal-entities')x=legalEntities.act(u,w,a,d);
+ else if(m==='workflow')x=enterpriseWorkflows.act(u,a,d);
  else if(m==='organisation')x=organisation.act(u,a,d);
  else if(m==='users')x=accounts.act(u,a,d);
  else if(m==='settings'){
@@ -374,11 +383,16 @@ async function api(req,res,path){
    res.setHeader('X-Robots-Tag','noindex, nofollow');res.writeHead(200);return res.end(Buffer.from(image.base64,'base64'));
   }
   if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot});
+  if(path==='/api/legal-entities'){
+   if(!u)fail('Sign in to continue.',401);
+   return json(res,200,legalEntities.list(u,w,new URL(req.url,expectedOrigin(req)).searchParams));
+  }
   if(path==='/api/workflow-tasks'||path==='/api/workflow-assignees'){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
    return json(res,200,path==='/api/workflow-tasks'?enterpriseWorkflows.list(u,search):enterpriseWorkflows.listAssignees(u,search));
   }
+  if(path==='/api/employees'){if(!u)fail('Sign in to continue.',401);return json(res,200,employeeDirectory(u,new URL(req.url,expectedOrigin(req)).searchParams));}
   if(path==='/api/users'){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
@@ -402,7 +416,7 @@ async function api(req,res,path){
    change(current,r,r.status,profiles.putPhoto(current,r,d));
    run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',current.tenant,id(),current.id,'employees',d.remove===true?'remove-photo':'upload-photo',r.id,now());
   });
-  return json(res,200,state(current,workspace));
+  return json(res,200,d.view==='directory'?directoryShell(current,workspace):state(current,workspace));
  }
  const d=await body(req);
  if(path==='/api/login'){
@@ -414,7 +428,7 @@ async function api(req,res,path){
   const account=lookup();
   const ws=account&&one('SELECT * FROM workspaces WHERE id=?',account.tenant);
   if(!ok||!account||account.id!==initial?.id||account.password!==initial.password||!ws||(!localDemo(req)&&ws.plan==='demo'))fail('Invalid email or password.',401);
-  tx(()=>session(req,res,account,d.remember===true));return json(res,200,state(account,ws));
+  tx(()=>session(req,res,account,d.remember===true));return json(res,200,d.view==='directory'?directoryShell(account,ws):state(account,ws));
  }
  if(path==='/api/logout'){
   run('DELETE FROM sessions WHERE token=?',hash(jar(req).arrow_hr||''));
@@ -462,7 +476,7 @@ async function api(req,res,path){
   const [current,workspace]=getSession(req);
   if(!current||current.id!==u.id)fail('Sign in to continue.',401);
   tx(()=>action(req,res,current,workspace,m,a,data,passwordDigest));
-  return json(res,200,state(current,one('SELECT * FROM workspaces WHERE id=?',current.tenant)));
+  const latestWorkspace=one('SELECT * FROM workspaces WHERE id=?',current.tenant);return json(res,200,d.view==='directory'?directoryShell(current,latestWorkspace):state(current,latestWorkspace));
  }
  return json(res,404,{error:'Not found.'});
 }

@@ -87,6 +87,7 @@ export function buildOrganisation({all,one,run,id,now,find,change,txt,fail,acces
   }
   if(a==='archive-department'){
    const r=department(t,d.id);
+   if(one('SELECT id FROM employment_positions WHERE tenant=? AND department_id=? AND archived_at IS NULL LIMIT 1',t,r.id))fail('Archive or move active positions before archiving this department.',409);
    if(departments(t).some(d=>d.parent_id===r.id))fail('Move or archive its child departments first.',409);
    if(employees(t).some(e=>meta(e).departmentId===r.id))fail('Reassign its employees before archiving this department.',409);
    run('UPDATE org_departments SET archived_at=?,updated_at=? WHERE tenant=? AND id=?',now(),now(),t,r.id);

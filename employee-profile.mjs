@@ -125,12 +125,15 @@ function withoutWebpICC(b){
 const verify={'image/jpeg':jpeg,'image/png':png,'image/webp':webp};
 
 export function makeEmployeeProfiles({all,one,run,fail,now}){
- function metadata(u){
-  const allRows=u.role==='admin',extra=allRows?'':' AND u.employee_id=?',args=allRows?[u.tenant]:[u.tenant,u.employee_id??''];
-  const info=all("SELECT u.employee_id,u.role,a.disabled_at,u.id,u.email FROM users u LEFT JOIN account_disables a ON a.tenant=u.tenant AND a.user_id=u.id WHERE u.tenant=? AND u.employee_id IS NOT NULL"+extra,...args);
+ function metadata(u,employeeIds=null){
+  if(employeeIds&&!employeeIds.length)return new Map();
+  const restricted=u.role!=='admin';
+  let extra=restricted?' AND u.employee_id=?':'',scope=restricted?[u.employee_id??'']:[];
+  if(employeeIds){extra+=' AND u.employee_id IN ('+employeeIds.map(()=>'?').join(',')+')';scope.push(...employeeIds);}
+  const info=all("SELECT u.employee_id,u.role,a.disabled_at,u.id,u.email FROM users u LEFT JOIN account_disables a ON a.tenant=u.tenant AND a.user_id=u.id WHERE u.tenant=? AND u.employee_id IS NOT NULL"+extra,u.tenant,...scope);
   const ids=new Map(info.map(x=>[x.id,x]));
-  const sessions=all('SELECT s.user,count(*) AS n FROM sessions s JOIN users u ON u.id=s.user WHERE u.tenant=? AND s.expires>?'+extra+' GROUP BY s.user',...(allRows?[u.tenant,Date.now()]:[u.tenant,Date.now(),u.employee_id??'']));
-  const devices=all("SELECT d.owner,d.status,count(*) AS n FROM devices d JOIN users u ON u.id=d.owner AND u.tenant=d.tenant WHERE u.tenant=? AND d.status IN ('approved','pending')"+extra+' GROUP BY d.owner,d.status',...args);
+  const sessions=all('SELECT s.user,count(*) AS n FROM sessions s JOIN users u ON u.id=s.user WHERE u.tenant=? AND s.expires>?'+extra+' GROUP BY s.user',u.tenant,Date.now(),...scope);
+  const devices=all("SELECT d.owner,d.status,count(*) AS n FROM devices d JOIN users u ON u.id=d.owner AND u.tenant=d.tenant WHERE u.tenant=? AND d.status IN ('approved','pending')"+extra+' GROUP BY d.owner,d.status',u.tenant,...scope);
   for(const r of sessions)if(ids.has(r.user))ids.get(r.user).sessionCount=r.n;
   for(const r of devices)if(ids.has(r.owner))ids.get(r.owner)[r.status+'DeviceCount']=r.n;
   return new Map(info.map(x=>[x.employee_id,x]));

@@ -115,3 +115,27 @@
 .handoff-assignee{border:1px solid var(--line);border-radius:8px;padding:7px 9px;max-width:100%;min-width:0}
 .handoff-assignee[open]{inline-size:min(100%,360px);display:grid;gap:7px}.handoff-assignee summary{cursor:pointer;color:var(--accent);font-weight:750}.handoff-assignee .handoff-assignment{margin-block-start:8px}
 .handoff-find-person{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:7px}
+
+.employee-directory-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(8rem,1fr) auto;align-items:end;gap:10px}
+#employee-directory-results[aria-busy=true]{opacity:.75}
+#employee-directory-results .table-meta{padding-inline:4px}
+@media(max-width:620px){.employee-directory-filters{grid-template-columns:1fr auto}.employee-directory-filters label:first-child{grid-column:1/-1}}
+
+/* Enterprise organisation registers */
+.entity-tabs{margin-block:0 12px}
+.entity-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+.entity-filters button{min-height:36px}
+.entity-new{margin-block:12px 5px}
+#entity-status{font-size:12px;color:var(--muted);margin-block:8px}
+.entity-scroll{border:1px solid var(--line);border-radius:9px}
+.entity-scroll table{min-width:650px}
+.entity-name{background:none;color:var(--ink);font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.entity-lookup{display:grid;gap:6px;border:1px solid var(--line);border-radius:9px;padding:9px;min-width:0}
+.entity-lookup legend,.entity-lookup summary{font-weight:700;color:var(--accent)}
+.entity-lookup summary{cursor:pointer}
+.entity-lookup details[open]>*+*{margin-block-start:8px}
+.entity-chosen{overflow-wrap:anywhere}
+.entity-options{list-style:none;margin:0;padding:0;max-height:230px;overflow:auto}
+.entity-options li+li{border-block-start:1px solid var(--line)}
+.entity-options button{display:block;text-align:start;width:100%;min-height:32px;overflow-wrap:anywhere}
+@media(max-width:515px){.entity-filters{grid-template-columns:minmax(0,1fr) auto}.entity-filters label:first-child{grid-column:1/-1}}

@@ -8,6 +8,9 @@ const L=(en,ar)=>arabic?ar:en, activePath=()=>arabic?'/portal/ar/':'/portal/';
 const themeRoot=()=>{document.documentElement.lang=arabic?'ar':'en';document.documentElement.dir=arabic?'rtl':'ltr';document.documentElement.dataset.theme=theme;document.title=L('Arrow HR | Portal','Arrow HR | البوابة')};
 themeRoot();
 const paths={
+ entities:'<path d="m3 9 9-6 9 6H3Zm2 2v7m5-7v7m4-7v7m5-7v7M3 21h18"/>',
+ positions:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 13h18m-11 0v2h4v-2"/>',
+ assignments:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 6 2 2 5-5"/>',
  workflow:'<path d="M3 7h12m-4-4 4 4-4 4M9 17h12m-8-4-4 4 4 4"/>',
  hierarchy:'<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5m-7 5v-5h14v5"/>',
  departments:'<path d="M4 21V7l8-4 8 4v14M2 21h20M9 10h1m4 0h1m-6 4h1m4 0h1m-4 7v-4h2v4"/>',
@@ -39,6 +42,7 @@ const word=()=>'<a class="wordmark" href="'+(arabic?'/ar/':'/')+'"><svg viewBox=
 const defs={
  workflow:handoffUI.definition,
  ...organisationUI.definitions,
+ ...entityUI.definitions,
  users:accountsUI.defs,
  ...workforceUI.definitions,
  dashboard:['Overview','نظرة عامة','Your people, operations and latest workspace activity in one place.','فريقك وعملياتك وآخر أنشطة مساحة العمل في مكان واحد.'],
@@ -57,7 +61,7 @@ const defs={
  settings:['Workspace settings','إعدادات مساحة العمل','Control localization, attendance, workweek and default leave policy.','اضبط اللغة والحضور وأيام العمل وسياسة الإجازات الافتراضية.']
 };
 const title=(m)=>L(defs[m][0],defs[m][1]), desc=(m)=>L(defs[m][2],defs[m][3]);
-const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','hierarchy','departments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users']]];
+const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','hierarchy','departments','entities','positions','assignments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users']]];
 const qp=()=>new URLSearchParams(location.search), moduleFromUrl=()=>Object.hasOwn(defs,qp().get('module'))?qp().get('module'):'dashboard';
 let module=moduleFromUrl(), state=null, authMode=qp().has('trial')?'trial':'login', demo=false, search='', page=1;
 const rows=(m)=>state?.records?.[m]??(m==='vacations'?(state?.records?.leave??[]).filter(x=>x.status==='approved'):m==='salary'?state?.records?.payroll??[]:[]);
@@ -85,20 +89,24 @@ const controls=()=>'<a class="portal-lang" href="'+(arabic?'/portal/':'/portal/a
 const errMsg=(e)=>e?.message||L('Something went wrong.','حدث خطأ.');
 function flash(message,error=false){$('#announcer').textContent=message;const box=document.createElement('div');box.className='toast'+(error?' error':'');box.textContent=message;$('#toasts').append(box);setTimeout(()=>box.remove(),5200)}
 async function api(path,body){
+ if(body&&module==='employees'&&['login','action','employee-photo'].includes(path))body={...body,view:'directory'};
  const response=await fetch('/api/'+path,body===undefined?{credentials:'same-origin',cache:'no-store'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const out=await response.json().catch(()=>({}));
  if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
  return out;
 }
-async function refresh(){state=await api('state');if(!state?.user)state=null}
+const directoryShell=s=>({directoryOnly:true,user:s.user,workspace:s.workspace,records:{}});
+async function refresh(target=module){const directory=target==='employees',s=await api(directory?'session':'state');state=!s?.user?null:directory?directoryShell(s):s}
 function draw(){
  if(!state?.user){drawAuth();return}
  const u=state.user, company=ws().name||'Arrow HR', name=u.name||u.email||L('User','مستخدم');
- const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='workflow'||elevated()).filter(m=>!['settings','users','recruiting','succession'].includes(m)||admin()).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
+ const nav=groups.map(([group,items])=>'<p class="nav-label">'+esc(L(...group))+'</p>'+items.filter(m=>m!=='workflow'||elevated()).filter(m=>!['settings','users','recruiting','succession','entities','positions','assignments'].includes(m)||admin()).map(m=>'<a href="'+activePath()+'?module='+m+'" data-route="'+m+'" '+(module===m?'aria-current="page"':'')+'>'+icon(m)+esc(title(m))+'</a>').join('')).join('');
  app.innerHTML='<div class="layout" dir="'+(arabic?'rtl':'ltr')+'"><aside class="rail" id="rail"><div class="rail-head">'+word()+'</div><div class="company"><span class="avatar">'+esc(initials(company))+'</span><div><strong>'+esc(company)+'</strong><small class="fine">'+esc(demo?L('Fictional demo workspace','مساحة تجريبية وهمية'):L('Private workspace','مساحة عمل خاصة'))+'</small></div></div><nav class="nav" aria-label="'+esc(L('Modules','الوحدات'))+'">'+nav+'</nav><div class="rail-end">Arrow HR · '+esc(L('Private employee portal','بوابة الموظفين الخاصة'))+'</div></aside><button class="scrim" type="button" data-cmd="nav" aria-label="'+esc(L('Close navigation','إغلاق التنقل'))+'"></button><div class="column"><header class="top"><div class="top-start">'+btn(L('Menu','القائمة'),'nav',{icon:'menu',iconOnly:true,cls:'hamburger icon ghost'})+'<span>'+esc(L('People operations','عمليات الموارد البشرية'))+'</span></div><div class="top-end">'+controls()+'<div class="profile"><span class="avatar">'+esc(initials(name))+'</span><div><strong>'+esc(name)+'</strong><small class="fine">'+esc(({admin:L('Administrator','مدير النظام'),manager:L('Manager','مدير'),employee:L('Employee','موظف')})[role()]||role())+'</small></div></div>'+btn(L('Sign out','تسجيل الخروج'),'logout',{icon:'logout',iconOnly:true,cls:'icon ghost'})+'</div></header><main id="main" class="main">'+screen()+'</main></div></div>';
+ if(Object.hasOwn(entityUI.definitions,module)&&admin())entityUI.mount(module,{L,esc,api,flash,arabic,date,field,dialog,modal,entityDepartments:state?.organisation?.departments||[],employeeLabel});
  if(Object.hasOwn(organisationUI.definitions,module))organisationUI.mount({L,doAction,organisation:state?.organisation});
  if(module==='workflow'&&elevated())handoffUI.mount({L,esc,api,flash,arabic,admin:admin(),currentPath:activePath()});
  if(module==='users')accountsUI.mount({L,esc,api,doAction,badge,date});
+ if(module==='employees')employeeDirectoryUI.mount({uid:uid(),L,esc,api,schema,rowAction});
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
 }
 let hostedInvite=false;
@@ -133,7 +141,7 @@ const schemas={
 };
 const schema=(m)=>schemas[m]||schemas[m==='attendance'?'reports':m==='salary'?'payroll':m==='vacations'?'leave':'employees'];
 const editable=['employees','academy','events','lifecycle','projects','skills'];
-const listFor=(m)=>rows(m==='reports'?'attendance':m);
+const listFor=(m)=>m==='employees'?employeeDirectoryUI.items():rows(m==='reports'?'attendance':m);
 const searchable=(r)=>[r.title,r.status,...Object.values(r.data||{})].filter(x=>typeof x==='string'||typeof x==='number').join(' ').toLocaleLowerCase();
 const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
@@ -210,7 +218,9 @@ function attendance(){
 }
 function screen(){
  const m=module;
+ if(m==='employees')return employeeDirectoryUI.render({L,esc,heading,card,admin:admin(),btn});
  if(m==='workflow')return handoffUI.render({L,esc,heading,info,card,elevated:elevated(),admin:admin()});
+ if(Object.hasOwn(entityUI.definitions,m))return entityUI.render(m,{L,esc,heading,info,card,activePath,admin:admin()});
  if(Object.hasOwn(organisationUI.definitions,m))return organisationUI.render(m,{L,esc,heading,info,card,aBtn,icon,initials,organisation:state?.organisation});
  if(m==='users')return accountsUI.render({L,esc,heading,info,card,aBtn,admin,rows,date});
  if(Object.hasOwn(workforceUI.definitions,m))return workforceUI.render(m,{L,esc,rows,admin,elevated,heading,info,card,btn});
@@ -316,9 +326,16 @@ function viewDialog(m,r){
  if(m==='salary'||m==='payroll')ds.push([L('Net estimate','صافي التقدير'),money(v(r,'net','total','netPay'),v(r,'currency'))]);
  dialog(display(r),detail([[L('Status','الحالة'),st[r.status]?L(st[r.status][0],st[r.status][1]):r.status],...ds,[L('Created','تاريخ الإنشاء'),date(r.createdAt)]]));
 }
-function setRoute(m,replace=false){
+let routeRequest=0;
+async function setRoute(m,replace=false){
+ const request=++routeRequest, current=uid();
  if(!Object.hasOwn(defs,m))m='dashboard';
  if(m==='settings'&&!admin())m='dashboard';
+ if(state?.directoryOnly&&m!=='employees'){
+  const loaded=await api('state');
+  if(request!==routeRequest||current!==uid())return;
+  state=loaded?.user?loaded:null;
+ }else if(state?.user&&m==='employees'&&!state.directoryOnly)state=directoryShell(state);
  module=m;search='';page=1;
  const url=activePath()+(m==='dashboard'?'':'?module='+m);
  history[replace?'replaceState':'pushState']({},'',url);draw();window.scrollTo(0,0);
@@ -360,7 +377,7 @@ function busy(button,flag){if(button){button.disabled=flag;button.setAttribute('
 async function login(body,path){
  await api(path,body);await refresh();if(!state)throw new Error(L('Sign-in did not return a workspace.','لم يفتح تسجيل الدخول مساحة عمل.'));
  module=moduleFromUrl();if(module==='settings'&&!admin())module='dashboard';
- if(path==='trial')setRoute('dashboard',true);else draw();
+ if(path==='trial')await setRoute('dashboard',true);else draw();
 }
 function navToggle(close=false){
  const layout=$('.layout'), toggle=$('.hamburger');if(!layout)return;
@@ -392,7 +409,7 @@ async function command(el){
 }
 document.addEventListener('click',async(e)=>{
  const a=e.target.closest('[data-route]');
- if(a&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&e.button===0){e.preventDefault();if(modal.open)modal.close();setRoute(a.dataset.route);$('#main h1')?.setAttribute('tabindex','-1');$('#main h1')?.focus();return}
+ if(a&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&e.button===0){e.preventDefault();if(modal.open)modal.close();try{await setRoute(a.dataset.route);$('#main h1')?.setAttribute('tabindex','-1');$('#main h1')?.focus();}catch(e){flash(errMsg(e),true)}return}
  const el=e.target.closest('button[data-cmd]');if(!el||el.disabled)return;
  busy(el,true);
  try{await command(el)}catch(e){if(e.status===401&&!el.matches('[data-cmd=demo-login]')){state=null;drawAuth()}flash(errMsg(e),true)}
@@ -430,8 +447,8 @@ document.addEventListener('input',e=>{
   }
  }
 });
-window.addEventListener('popstate',()=>{module=moduleFromUrl();search='';page=1;draw()});
+window.addEventListener('popstate',async()=>{try{await setRoute(moduleFromUrl(),true)}catch(e){flash(errMsg(e),true)}});
 (async()=>{
- try{const s=await api('session');demo=Boolean(s.demo);hostedInvite=Boolean(s.pilotInvite);if(s.user)await refresh();if(module==='settings'&&!admin())module='dashboard';draw()}
+ try{const s=await api('session');demo=Boolean(s.demo);hostedInvite=Boolean(s.pilotInvite);if(s.user){if(module==='employees')state=directoryShell(s);else await refresh();}if(module==='settings'&&!admin())module='dashboard';draw()}
  catch(e){drawAuth();flash(errMsg(e),true)}
 })();
