@@ -130,6 +130,11 @@ html:has(.demo-modal[open]){overflow:hidden}
 #scenario-slides[data-carousel]>.audience:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(.8rem,3vw,2rem);align-items:center}
 #scenario-slides .scenario-photo{margin:0;min-width:0;font-size:.78rem;color:var(--muted)}
 #scenario-slides .scenario-photo img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line);border-radius:.75rem}
-#scenario-slides .scenario-photo figcaption{margin-block-start:.35rem}
-#scenario-slides .scenario-photo a{text-decoration:underline;color:var(--link)}
+
+
 @media(max-width:760px){#scenario-slides[data-carousel]>.audience:not([hidden]){grid-template-columns:minmax(0,1fr)}}
+#scenario-slides .scenario-copy>.eyebrow{margin-block:0 .38rem}
+#scenario-slides .scenario-copy h3{font-size:clamp(1.3rem,2.25vw,1.75rem);line-height:1.2;margin-block:0 .65rem}
+#scenario-slides .scenario-steps{margin-block:.9rem 0;padding-inline-start:1.25rem;color:var(--muted)}
+#scenario-slides .scenario-steps li+li{margin-block-start:.4rem}
+#scenario-slides .scenario-steps li::marker{color:var(--link)}
