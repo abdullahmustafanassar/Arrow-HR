@@ -409,29 +409,46 @@ async function command(el){
  if(c.startsWith('workforce:'))return doAction(m,c.slice(10),c==='workforce:request-benefit'?{planId:id}:{id});const record=id?listFor(m).find(x=>x.id===id):null;
  if(c==='theme'){theme=theme==='dark'?'light':'dark';save('theme',theme);themeRoot();draw();$('.top [data-cmd=theme], .auth-top [data-cmd=theme]')?.focus();return}
  if(c==='preview-workspaces'){
-  const {options,fixtureGrant,invitationExpires,canAcceptFixture}=await api('workspace-preview/memberships');
+  const {options,fixtureGrant,invitationExpires,canAcceptFixture,canProveFixture}=await api('workspace-preview/memberships');
+  const codeField=(id,en,ar)=>'<p><label for="'+id+'">'+esc(L(en,ar))+'</label><input id="'+id+'" dir="ltr" type="text" autocomplete="off" spellcheck="false" maxlength="64"></p>';
   const management=typeof fixtureGrant==='boolean'
    ? '<p>'+esc(L('Invite Lina Morgan as an employee at Harbour Labs.','ادعُ لينا مورغان كموظفة في هاربور لابز.'))+'</p>'+
      (fixtureGrant?btn(L('Revoke fixture membership','إلغاء العضوية التجريبية'),'preview-invite',{id:'revoke'}):
       btn(invitationExpires?L('Replace invitation','استبدال الدعوة'):L('Create invitation','إنشاء دعوة'),'preview-invite',{id:'issue'})+
       (invitationExpires?btn(L('Cancel invitation','إلغاء الدعوة'),'preview-invite',{id:'cancel',cls:'sm ghost'}):''))
    : canAcceptFixture
-     ? '<p><label for="fixture-invite">'+esc(L('Workspace invitation code','رمز دعوة مساحة العمل'))+'</label><input id="fixture-invite" dir="ltr" type="text" autocomplete="off" spellcheck="false" maxlength="64"></p>'+
+     ? '<p>'+esc(L('In a separate session, sign in to the account you want to link and confirm the invitation there first. Keep that session signed in until you finish here.','في جلسة منفصلة، سجّل الدخول إلى الحساب الذي تريد ربطه وأكّد الدعوة فيه أولاً. أبقِ تلك الجلسة مفتوحة حتى تنتهي هنا.'))+'</p>'+
+       codeField('fixture-invite','Workspace invitation code','رمز دعوة مساحة العمل')+
+       codeField('fixture-proof','Account confirmation code','رمز تأكيد الحساب')+
        btn(L('Accept invitation','قبول الدعوة'),'preview-accept')
+     : canProveFixture
+       ? codeField('fixture-invite','Workspace invitation code','رمز دعوة مساحة العمل')+btn(L('Confirm this account','تأكيد هذا الحساب'),'preview-prove')
      : options.length?'':'<p>'+esc(L('No linked workspaces.','لا توجد مساحات عمل مرتبطة.'))+'</p>';
   dialog(L('Workspace preview','معاينة مساحات العمل'),
    '<p>'+esc(L('Fictional organisations only.','مؤسسات وهمية فقط.'))+'</p>'+
    options.map(o=>'<p>'+ (o.active?esc(o.name)+' · '+esc(L('Current','الحالية')):btn(o.name,'preview-switch',{id:o.id,cls:'sm ghost'}))+'</p>').join('')+management);
   return;
  }
- if(['preview-switch','preview-invite','preview-accept'].includes(c)){
+ if(['preview-switch','preview-invite','preview-accept','preview-prove'].includes(c)){
   el.disabled=true;
   try{
    if(c==='preview-switch'){await api('workspace-preview/switch',{workspace:id});location.replace(activePath());return;}
-   if(c==='preview-accept'){
+   if(c==='preview-accept'||c==='preview-prove'){
     const input=$('#fixture-invite'),code=input?.value.trim().toLowerCase();
     if(!/^[a-f0-9]{64}$/.test(code||'')){input?.focus();throw new Error(L('Enter the full invitation code.','أدخل رمز الدعوة كاملاً.'));}
-    try{await api('workspace-preview/accept',{code});}catch(e){if(e.status===404)throw new Error(L('This invitation has expired or is no longer valid.','انتهت صلاحية هذه الدعوة أو لم تعد صالحة.'));throw e;}
+    const proofInput=$('#fixture-proof'),proof=proofInput?.value.trim().toLowerCase();
+    if(c==='preview-accept'&&!/^[a-f0-9]{64}$/.test(proof||'')){proofInput?.focus();throw new Error(L('Enter the full confirmation code.','أدخل رمز التأكيد كاملاً.'));}
+    let answer;
+    try{answer=await api(c==='preview-prove'?'workspace-preview/prove':'workspace-preview/accept',c==='preview-prove'?{code}:{code,proof});}
+    catch(e){if(e.status===404)throw new Error(L('The invitation or account confirmation is no longer valid.','لم تعد الدعوة أو عملية تأكيد الحساب صالحة.'));throw e;}
+    if(c==='preview-prove'){
+     modal.close();
+     dialog(L('Confirm account linking','تأكيد ربط الحساب'),
+      '<p>'+esc(L('Enter this confirmation code in your first session within five minutes. Stay signed in here until you finish.','أدخل رمز التأكيد في جلستك الأولى خلال خمس دقائق. ابقَ مسجّلاً الدخول هنا حتى تنتهي.'))+'</p>'+
+      '<label for="issued-fixture-proof">'+esc(L('Account confirmation code','رمز تأكيد الحساب'))+'</label><input id="issued-fixture-proof" dir="ltr" readonly value="'+esc(answer.proof)+'">');
+     $('#issued-fixture-proof')?.select();
+     return;
+    }
     modal.close();flash(L('Invitation accepted. Open Workspaces to switch.','تم قبول الدعوة. افتح مساحات العمل للتبديل.'));
     return;
    }

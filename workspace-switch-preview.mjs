@@ -11,6 +11,12 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,has
   digest TEXT NOT NULL UNIQUE,
   expires INTEGER NOT NULL
  );
+ CREATE TABLE preview_account_proof (
+  digest TEXT PRIMARY KEY,
+  invitation TEXT NOT NULL UNIQUE REFERENCES preview_invite(digest) ON DELETE CASCADE,
+  session_token TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE,
+  expires INTEGER NOT NULL
+ );
  CREATE TABLE preview_context(token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE,principal TEXT NOT NULL REFERENCES users(id));
  CREATE TRIGGER preview_membership_removed AFTER DELETE ON preview_membership BEGIN
   DELETE FROM sessions WHERE token IN (SELECT token FROM preview_context WHERE principal=OLD.principal);
@@ -35,7 +41,7 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,has
  END;`);
  tx(()=>{
   run('INSERT INTO workspaces VALUES(?,?,?,?,?)',targetTenant,'Harbour Labs (fictional)',JSON.stringify(cfg),'2099-01-01','demo');
-  run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',visitor,targetTenant,'harbour-member@example.test','Lina Morgan','employee',pwd(random()),'E001');
+  run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',visitor,targetTenant,'harbour-member@example.test','Lina Morgan','employee',pwd('ArrowHR-Harbour!2026'),'E001');
   run('INSERT INTO users VALUES(?,?,?,?,?,?,?)',owner,targetTenant,'harbour-admin@example.test','Nour Karim','admin',pwd('ArrowHR-Demo!2026'),'E002');
   add(targetTenant,'employees',visitor,'Lina Morgan','active',{department:'Research'},'E001');
   add(targetTenant,'employees',owner,'Nour Karim','active',{department:'Operations'},'E002');
@@ -51,14 +57,17 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,has
   return p?null:u.id===home?home:null;
  }
  const workspaces=u=>{
-  if(u.id!==home&&u.id!==visitor)return [];
+  if(u.id!==home&&(u.id!==visitor||!link()))return [];
   return all('SELECT id,name FROM workspaces WHERE id IN (?,?) ORDER BY name','demo',link()&&target()?targetTenant:'demo')
    .map(w=>({...w,active:w.id===u.tenant}));
  };
  const audit=(u,action,target)=>run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,'workspace-membership',action,target,now());
  return {
   visitor,
-  allowed(u,token){return u.id!==visitor||principal(u,token)===home;},
+  allowsLogin(u){return u.id!==visitor||!link()&&Boolean(target());},
+  allowed(u,token){
+   return u.id!==visitor||(link()?principal(u,token)===home:Boolean(target())&&!one('SELECT 1 FROM preview_context WHERE token=?',token));
+  },
   control(u){return u.id===owner&&u.tenant===targetTenant&&u.role==='admin';},
   details(u){
    const state={options:workspaces(u)};
@@ -68,6 +77,7 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,has
     state.invitationExpires=pending&&pending.expires>Date.now()?new Date(pending.expires).toISOString():null;
    }
    if(u.id===home&&u.tenant==='demo'&&!link())state.canAcceptFixture=true;
+   if(u.id===visitor&&u.tenant===targetTenant&&!link())state.canProveFixture=true;
    return state;
   },
   manage(u,d){
@@ -85,12 +95,29 @@ export function workspaceSwitchPreview({db,all,one,run,tx,cfg,add,pwd,random,has
    if(d.operation==='revoke'&&run('DELETE FROM preview_membership WHERE principal=?',home).changes) audit(u,'revoke-fixture',visitor);
    return this.details(u);
   },
+  prove(u,d,sessionToken){
+   if(u.id!==visitor||u.tenant!==targetTenant||Object.keys(d).length!==1||
+    typeof d.code!=='string'||!/^[a-f0-9]{64}$/.test(d.code)||link()||!target())fail('Invitation unavailable.',404);
+   const row=invite(),issuer=row&&account(row.issuer);
+   const session=one('SELECT expires FROM sessions WHERE token=? AND user=? AND expires>?',sessionToken,visitor,Date.now());
+   if(!row||row.digest!==hash(d.code)||row.expires<=Date.now()||row.account!==u.id||!issuer||!this.control(issuer)||!session)fail('Invitation unavailable.',404);
+   const proof=random(),expires=Math.min(row.expires,session.expires,Date.now()+5*60*1000);
+   run('DELETE FROM preview_account_proof WHERE invitation=?',row.digest);
+   run('INSERT INTO preview_account_proof VALUES(?,?,?,?)',hash(proof),row.digest,sessionToken,expires);
+   audit(u,'confirm-fixture-account',u.id);
+   return {proof};
+  },
   accept(u,d){
-   if(u.id!==home||u.tenant!=='demo'||Object.keys(d).length!==1||typeof d.code!=='string'||!/^[a-f0-9]{64}$/.test(d.code))fail('Invitation unavailable.',404);
+   if(u.id!==home||u.tenant!=='demo'||Object.keys(d).length!==2||
+    ![d.code,d.proof].every(x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)))fail('Invitation unavailable.',404);
    const row=invite(),active=target(),issuer=row&&account(row.issuer);
    if(!row||row.expires<=Date.now()||row.account!==visitor||!active||!issuer||!this.control(issuer)||link())fail('Invitation unavailable.',404);
-   if(!run('DELETE FROM preview_invite WHERE principal=? AND digest=? AND expires>?',u.id,hash(d.code),Date.now()).changes)fail('Invitation unavailable.',404);
+   const proof=one(`SELECT p.digest FROM preview_account_proof p JOIN sessions s ON s.token=p.session_token
+    WHERE p.digest=? AND p.invitation=? AND p.expires>? AND s.expires>? AND s.user=?`,
+    hash(d.proof),row.digest,Date.now(),Date.now(),visitor);
+   if(!proof||!run('DELETE FROM preview_invite WHERE principal=? AND digest=? AND expires>?',u.id,hash(d.code),Date.now()).changes)fail('Invitation unavailable.',404);
    run('INSERT INTO preview_membership VALUES(?,?)',u.id,active.id);
+   run('DELETE FROM sessions WHERE user=?',visitor);
    audit(u,'accept-fixture-invite',u.id);
    audit(active,'activate-fixture-membership',active.id);
    return this.details(u);
