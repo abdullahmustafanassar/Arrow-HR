@@ -16,6 +16,8 @@ function card(row){
   el('p','Preferred: '+row.preferred_date+' '+row.preferred_time+' ('+row.timezone+')'),
   el('p',row.handled?'Contacted':'Awaiting contact'));
  const mail=el('a',row.email);mail.href='mailto:'+encodeURIComponent(row.email)+'?subject='+encodeURIComponent('Your Arrow HR demo request');article.append(mail);
+ const mailLabel={pending:'Queued',accepted:'Accepted by mail provider',failed:'Not sent'};
+ if(row.mail?.length)article.append(el('p',row.mail.map(entry=>(entry.channel==='team'?'Team':'Customer')+': '+(mailLabel[entry.status]||'Unknown')).join(' · ')));
  if(row.phone)article.append(el('p',row.phone));
  if(row.company_website)article.append(el('p',row.company_website));
  const mark=el('button','Mark contacted');mark.type='button';mark.disabled=!!row.handled;
