@@ -57,18 +57,24 @@ export async function startFixture(){
   const token=async i=>typeof i==='number'?await sign(subjects[i]):sign(i);
   const client=async i=>{
     const signed=i===null?null:await token(i);
-    let cookie='';
+    const cookies=new Map();
+    const cookie=()=>[...cookies.values()].join('; ');
     const call=async (path,options={})=>{
       const data=options.raw ?? (options.data?JSON.stringify(options.data):undefined);
       const h=new Headers(options.headers);
       if(options.token??signed)h.set('Cf-Access-Jwt-Assertion',options.token??signed);
-      if(options.cookie??cookie)h.set('Cookie',options.cookie??cookie);
+      const outgoing=options.cookie??cookie();
+      if(outgoing)h.set('Cookie',outgoing);
       if(data!==undefined){h.set('Content-Type','application/json'); h.set('Origin',options.requestOrigin||origin);}
       const r=await mf.dispatchFetch((options.origin||origin)+path,{method:options.method||(data===undefined?'GET':'POST'),body:data,headers:h,redirect:'manual'});
-      if(r.headers.getSetCookie().length)cookie=r.headers.getSetCookie()[0].split(';')[0];
+      for(const header of r.headers.getSetCookie()){
+        const pair=header.split(';',1)[0], name=pair.split('=',1)[0];
+        if(/(?:^|;)\s*Max-Age=0(?:;|$)/i.test(header))cookies.delete(name);
+        else cookies.set(name,pair);
+      }
       return r;
     };
-    call.cookie=()=>cookie;
+    call.cookie=cookie;
     return call;
   };
   return {mf,login,client,token:sign,reviewerToken:token,dispose:()=>mf.dispose(),applyStateFixture:async(i,operation)=>{
