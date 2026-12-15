@@ -101,6 +101,44 @@ try{
   assert.equal(await learner.getByRole('button',{name:'تأكيد الإكمال',exact:true}).count(),0);
   await hrContext.close(); await learnerContext.close();
   console.log('Protected workerd/Chromium: English HR assigned and verified, Arabic mobile learner opened, submitted and saw persisted completion.');
+  const openBenefits = async (username, locale) => {
+    const ctx = await protectedContext(0, locale);
+    const page = await ctx.newPage();
+    await page.goto(origin+(locale==='ar'?'/portal/ar/':'/portal/')+'?module=benefits');
+    await page.locator('input[type=email]').fill(username+'@arrowhr.example');
+    await page.locator('input[type=password]').fill('ArrowHR-Demo!2026');
+    await page.locator('input[type=password]').press('Enter');
+    await page.locator('main h1').waitFor();
+    return {ctx,page};
+  };
+  const [benefitsHR, benefitsEmployee] = await Promise.all([
+    openBenefits('demo','en'), openBenefits('employee','ar'),
+  ]);
+  try {
+    const form = benefitsHR.page.locator('form[data-workforce-action="open-plan"]');
+    const plan = 'Fictional protected Cairo wellness benefit';
+    await form.locator('[name=title]').fill(plan);
+    await form.locator('[name=start]').fill('2020-01-01');
+    await form.locator('[name=end]').fill('2098-12-31');
+    await form.locator('[name=description]').fill('Fictional coverage example only.');
+    await form.getByRole('button',{name:'Open benefit plan'}).click();
+    const tile = page => page.locator('article.tile').filter({ has: page.getByRole('heading',{name:plan,exact:true}) });
+    await tile(benefitsHR.page).waitFor();
+    await benefitsEmployee.page.reload();
+    assert.equal(await benefitsEmployee.page.locator('html').getAttribute('dir'),'rtl');
+    await tile(benefitsEmployee.page).getByRole('button',{ name:'طلب التسجيل' }).click();
+    await tile(benefitsEmployee.page).getByText('تم الطلب',{exact:true}).waitFor();
+    await benefitsHR.page.reload();
+    await tile(benefitsHR.page).getByRole('button',{name:'Enroll',exact:true}).click();
+    await tile(benefitsHR.page).getByText('Enrolled',{exact:true}).waitFor();
+    await benefitsEmployee.page.reload();
+    await tile(benefitsEmployee.page).getByText('تم التسجيل',{exact:true}).waitFor();
+    assert.ok(await benefitsEmployee.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    console.log('Protected workerd/Chromium: English HR opened and approved a fictional benefit; Arabic mobile employee requested and saw persisted enrollment.');
+  } finally {
+    await benefitsHR.ctx.close();
+    await benefitsEmployee.ctx.close();
+  }
 }finally{
   await browser.close();
   await f?.dispose();

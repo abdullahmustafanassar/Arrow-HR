@@ -13,7 +13,7 @@ Alternative to the private Node adapter in draft #35, based on #33. This draft i
 
 ## Runtime checks
 
-Use the locked subpackage dependency and temporary test tools. `npm ci --prefix egypt-worker`. Install Miniflare `5.20261208.1` and esbuild into a disposable tools directory; set `EGYPT_MINIFLARE` and `EGYPT_ESBUILD` to those modules. Then run `node --test egypt-worker/workerd.test.mjs`. Optional Chromium runner: `node egypt-worker/browser.mjs`, with Playwright Chromium available or `ARROW_BROWSER_DRIVER` and `ARROW_CHROMIUM_HELPER` or `ARROW_CHROMIUM_BIN`. Tests use an ephemeral signed Access fixture, actual local workerd/SQLite, and a gated local asset stub. `wrangler deploy --dry-run --config wrangler.egypt-review.jsonc --outdir /tmp/ahr-egypt-bundle` bundles the actual entry point without a deployment. No command provided here creates a production route.
+Use the locked subpackage dependency and temporary test tools. `npm ci --prefix egypt-worker`. Install Miniflare `5.20261208.1` and esbuild into a disposable tools directory; set `EGYPT_MINIFLARE` and `EGYPT_ESBUILD` to those modules. Then run `node --test egypt-worker/*.test.mjs`. Optional Chromium runner: `node egypt-worker/browser.mjs`, with Playwright Chromium available or `ARROW_BROWSER_DRIVER` and `ARROW_CHROMIUM_HELPER` or `ARROW_CHROMIUM_BIN`. Tests use an ephemeral signed Access fixture, actual local workerd/SQLite, and a gated local asset stub. `wrangler deploy --dry-run --config wrangler.egypt-review.jsonc --outdir /tmp/ahr-egypt-bundle` bundles the actual entry point without a deployment. No command provided here creates a production route.
 
 ## Before provisioning
 
