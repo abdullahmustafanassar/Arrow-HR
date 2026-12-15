@@ -14,7 +14,7 @@ import {buildAccounts} from './accounts.mjs';
 import {workforceModules,mayReadWorkforce,buildWorkforce} from './workflows.mjs';
 import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
-export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword,switchFixture=false,documentsBucket,documentsAllowed=()=>false}){
+export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword,switchFixture=false,documentsBucket,documentsQuarantine,documentsAllowed=()=>false}){
 db.exec(`
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT,settings TEXT,trial_ends TEXT,plan TEXT);
@@ -402,7 +402,7 @@ function expectedOrigin(req){
  if(!req.headers.host||!/^([\w.-]+|\[[\da-f:]+\])(?::\d+)?$/i.test(req.headers.host))fail('Invalid Host.',400);
  return (req.socket.encrypted?'https://':'http://')+req.headers.host;
 }
-const documentPilot=makeDocumentPilot({bucket:documentsBucket,all,one,run,tx,fail,now,id,json,allowed:documentsAllowed});
+const documentPilot=makeDocumentPilot({bucket:documentsBucket,quarantine:documentsQuarantine,all,one,run,tx,fail,now,id,json,allowed:documentsAllowed});
 async function api(req,res,path){
  const [u,w]=getSession(req);
  if(path.startsWith('/api/workspace-preview/')){

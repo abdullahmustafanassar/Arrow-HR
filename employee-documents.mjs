@@ -1,5 +1,5 @@
 import {Buffer} from 'node:buffer';
-import {createHash} from 'node:crypto';
+import {sha256 as digest,makeQuarantine} from './document-quarantine.mjs';
 
 export const documentLimit=128*1024;
 const types=['contract','certificate','other'];
@@ -12,7 +12,7 @@ function samplePdf(){
  const xref=pdf.length;pdf+='xref\n0 6\n0000000000 65535 f \n'+offsets.map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
  return Buffer.from(pdf);
 }
-const fixture=samplePdf(),digest=b=>createHash('sha256').update(b).digest('hex'),fixtureHash=digest(fixture);
+const fixture=samplePdf(),fixtureHash=digest(fixture);
 export const documentSchema=`
 CREATE TABLE IF NOT EXISTS employee_documents (
  tenant TEXT NOT NULL, id TEXT NOT NULL, owner TEXT NOT NULL, category TEXT NOT NULL,
@@ -26,7 +26,8 @@ export const memoryDocumentBucket=()=>{
  const data=new Map();
  return {async put(key,bytes){data.set(key,Buffer.from(bytes));},async get(key){const b=data.get(key);return b?{size:b.length,arrayBuffer:async()=>Uint8Array.from(b).buffer}:null;},async delete(key){data.delete(key);}};
 };
-export function makeDocumentPilot({bucket,all,one,run,tx,fail,now,id,json,allowed}){
+export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,json,allowed}){
+ const staged=quarantine?makeQuarantine({...quarantine,approved:bucket}):null;
  const totalCap=5*1024*1024,tenantCap=1024*1024, maxRecords=300, maxTenantRecords=75;
  const canUse=(req,u,w)=>!!bucket&&w?.plan==='demo'&&Boolean(u?.employee_id)&&allowed(req);
  const audit=(u,what,target)=>run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,'employee-documents',what,target,now());
@@ -96,13 +97,16 @@ export function makeDocumentPilot({bucket,all,one,run,tx,fail,now,id,json,allowe
    run("INSERT INTO employee_documents VALUES(?,?,?,?,?,'reserved',?)",r.tenant,r.id,r.owner,r.category,r.bytes,r.created);
   });
   try{
-   await bucket.put(keyOf(r),bytes,{httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}});
+   const httpMetadata={contentType:'application/pdf',cacheControl:'private, no-store'};
+   if(staged)await staged.clear({key:keyOf(r),data:bytes,httpMetadata,recheck});
+   else await bucket.put(keyOf(r),bytes,{httpMetadata});
    const fresh=recheck();
    tx(()=>{run("UPDATE employee_documents SET state='ready' WHERE tenant=? AND id=?",r.tenant,r.id);audit(fresh,'upload',r.id);});
   }catch(err){
    let removed=false;try{await bucket.delete(keyOf(r));removed=true;}catch{}
-   // If deletion cannot be verified, the reservation remains charged and invisible.
-   if(removed)tx(()=>run("DELETE FROM employee_documents WHERE tenant=? AND id=? AND state='reserved'",r.tenant,r.id));
+   // Scanning failures retain a charged, invisible reservation for quarantine reconciliation.
+   // For the original fixture path, a failed/unverified delete also keeps the reservation.
+   if(removed&&!staged)tx(()=>run("DELETE FROM employee_documents WHERE tenant=? AND id=? AND state='reserved'",r.tenant,r.id));
    if(err.status)throw err;
    fail('Storage unavailable; nothing was published.',503);
   }
