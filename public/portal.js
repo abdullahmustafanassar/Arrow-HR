@@ -239,6 +239,7 @@ function screen(){
  if(m==='users')return accountsUI.render({L,esc,heading,info,card,aBtn,admin,rows,date});
  if(Object.hasOwn(workforceUI.definitions,m))return workforceUI.render(m,{L,esc,rows,admin,elevated,heading,info,card,btn});
  if(m==='dashboard')return dashboard();
+ if(m==='academy'&&Array.isArray(state?.learning))return heading(m,admin()?btn(L('Add course','إضافة دورة'),'create@academy',{icon:'add',cls:'primary'}):'')+learningUI.render({L,esc,field,card,info,data:state.learning,courses:rows('academy'),employees:rows('employees'),isAdmin:admin(),date})+recordCard(m,L('Course catalog','دليل الدورات'),{filter:true});
  if(m==='attendance')return attendance();
  if(m==='settings')return settingsPage();
  if(m==='documents')return documentUI.render({L,esc,heading,card,info,field,allowed:state.documentPilot});
@@ -251,7 +252,7 @@ function screen(){
 }
 const shape={
  employees:[['title','Full name','الاسم الكامل',{required:true}],['email','Work email','البريد الوظيفي',{type:'email'}],['department','Department','القسم'],['position','Job title','المسمى الوظيفي'],['location','Site / city','الموقع / المدينة'],['startDate','Start date','تاريخ البدء',{type:'date'}]],
- academy:[['title','Course title','اسم الدورة',{required:true}],['category','Category','الفئة'],['duration','Duration','المدة']],
+ academy:[['title','Course title','اسم الدورة',{required:true}],['category','Category','الفئة'],['duration','Duration','المدة'],['notes','Course instructions (plain text)','تعليمات الدورة (نص)',{max:600}]],
  events:[['title','Event title','اسم الفعالية',{required:true}],['date','Event date','تاريخ الفعالية',{type:'date'}],['location','Location','الموقع']],
  lifecycle:[['title','Milestone','المرحلة',{required:true}],['employee','Employee','الموظف'],['stage','Stage','الفئة',{choices:[['Onboarding','Onboarding','التأهيل'],['Development','Development','التطوير'],['Offboarding','Offboarding','إنهاء الخدمة']]}],['dueDate','Due date','الموعد',{type:'date'}]],
  projects:[['title','Project name','اسم المشروع',{required:true}],['owner','Owner','المسؤول'],['dueDate','Due date','الموعد',{type:'date'}]],
@@ -272,7 +273,7 @@ const statuses={
  skills:[['active','Active','نشط'],['draft','Draft','مسودة']]
 };
 function formFields(m,r){
- const fields=(shape[m]||[]).map(([name,en,ar,o={}])=>{
+ const fields=(shape[m]||[]).filter(([name])=>m!=='academy'||name!=='notes'||Array.isArray(state?.learning)).map(([name,en,ar,o={}])=>{
   let source=r?(name==='title'?r.title:extra(r,name)):(typeof o.default==='function'?o.default():o.default);
   if(o.type==='date'&&source)source=String(source).slice(0,10);
   let ch=o.choices?(typeof o.choices==='function'?o.choices():o.choices):null;
