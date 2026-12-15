@@ -1,3 +1,4 @@
+import {learningSchema,makeLearning,isLearningAction} from './learning.mjs';
 import {workspaceSwitchPreview} from './workspace-switch-preview.mjs';
 import {documentSchema,makeDocumentPilot} from './employee-documents.mjs';
 import {workspaceAccessSchema,makeWorkspaceAccess} from './workspace-access.mjs';
@@ -14,7 +15,7 @@ import {buildAccounts} from './accounts.mjs';
 import {workforceModules,mayReadWorkforce,buildWorkforce} from './workflows.mjs';
 import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
-export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword,switchFixture=false,documentsBucket,documentsAllowed=()=>false}){
+export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword,switchFixture=false,learningPilot=false,documentsBucket,documentsAllowed=()=>false}){
 db.exec(`
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT,settings TEXT,trial_ends TEXT,plan TEXT);
@@ -35,7 +36,7 @@ ${entityAccessSchema}
 ${attributionSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
-db.exec(employeeDirectorySchema+registerSchema+workspaceAccessSchema+(documentsBucket?documentSchema:''));
+db.exec(employeeDirectorySchema+registerSchema+workspaceAccessSchema+(learningPilot?learningSchema:'')+(documentsBucket?documentSchema:''));
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
 const tx=transaction;
 let switcher;
@@ -62,6 +63,7 @@ function pass(v){if(typeof v!=='string'||v.length<12||v.length>128)fail('Use a p
 function dt(v){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)fail('Use a valid YYYY-MM-DD date.');return v;}
 function trialEnd(){const t=new Date(),day=t.getUTCDate();t.setUTCDate(1);t.setUTCMonth(t.getUTCMonth()+1);t.setUTCDate(Math.min(day,new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate()));return t.toISOString();}
 function access(u,...roles){if(!roles.includes(u.role))fail('Not permitted for this role.',403);}
+const learning=makeLearning({all,one,run,fail,txt,id,now,find});
 const profiles=makeEmployeeProfiles({all,one,run,fail,now});
 const workspaceAccess=makeWorkspaceAccess({all,one,run,fail,access,txt,now,sign,equal});
 const accounts=buildAccounts({all,one,run,fail,access,txt,now,listCapabilities:workspaceAccess.listFor});
@@ -87,7 +89,7 @@ const directoryShell=(u,w,req)=>({directoryOnly:true,...(switcher?{workspaceSwit
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
 const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map});
 function state(u,w,req){
- const profileInfo=profiles.metadata(u);
+ const profileInfo=profiles.metadata(u), canLearn=!!req&&learningPilot&&localDemo(req);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
  const sourceQuery=u.role==='admin'
   ? 'SELECT r.*,a.snapshot AS entity_attribution FROM records r LEFT JOIN source_entity_attribution a ON a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id WHERE r.tenant=? AND r.status!=? ORDER BY r.updated DESC LIMIT 4000'
@@ -101,6 +103,7 @@ function state(u,w,req){
    if(['attendance','leave','lifecycle','skills'].includes(r.module)&&r.owner!==u.id&&!teamUser(u,r.owner))continue;
   }
   const item=map(r);
+  if(canLearn&&u.role!=='admin'&&r.module==='academy')delete item.data.notes;
   if(u.role==='admin'&&reportableSource(r.module))item.entityAttribution=displayAttribution(r.entity_attribution);
   records[r.module].push(r.module==='employees'?profiles.employee(u,r,item,profileInfo):(workforceModules.includes(r.module)?{...item,own:r.owner===u.id}:item));
  }
@@ -111,7 +114,7 @@ function state(u,w,req){
  const workspace=org(w,u);
  const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
  const checkoutMode=open?(recordPolicy(open)||workspace.settings).attendanceMode:null;
- return {...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace,records,documentPilot:!!req&&documentPilot.canUse(req,u,w),settings:workspace.settings,checkoutMode,organisation:organisation.read(u),entityAccess:legalEntityAccess.capabilities(u,w),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
+ return {...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace,records,...(canLearn?{learning:learning.list(u)}:{}),documentPilot:!!req&&documentPilot.canUse(req,u,w),settings:workspace.settings,checkoutMode,organisation:organisation.read(u),entityAccess:legalEntityAccess.capabilities(u,w),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
 }
 function rate(req,kind,max){const k=hash(kind+':'+req.socket.remoteAddress),t=Date.now();const r=one('INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET hits=CASE WHEN until<=? THEN 1 ELSE hits+1 END,until=CASE WHEN until<=? THEN excluded.until ELSE until END RETURNING hits',k,1,t+900000,t,t);if(r.hits>max)fail('Too many attempts. Try again later.',429);}
 function jar(req){return Object.fromEntries(String(req.headers.cookie||'').split(';').map(x=>x.trim().split('=',2)).filter(x=>x.length===2));}
@@ -343,7 +346,10 @@ function action(req,res,u,w,m,a,d,passwordDigest){
  }else if(['attendance','devices','reports'].includes(m)){m='attendance';x=attendance(req,res,u,a,d,s);}
  else if(['leave','vacations'].includes(m)){m='leave';x=leave(u,a,d,s);}
  else if(['payroll','salary'].includes(m)){m='payroll';x=payroll(u,a,d,s);}
- else if(workforceModules.includes(m))x=workforce(u,m,a,d,s);
+ else if(m==='academy'&&isLearningAction(a)){
+  if(!learningPilot||!localDemo(req))fail('Not found.',404);
+  x=learning.act(u,a,d);
+ }else if(workforceModules.includes(m))x=workforce(u,m,a,d,s);
  else if(Object.hasOwn(fields,m))x=edit(u,m,a,d,passwordDigest);
  else fail('Unknown module.',404);
  if(m!=='attendance'||a!=='resolve-exception'||d.approved===true)enterpriseWorkflows.handoff(u,m,a,x);

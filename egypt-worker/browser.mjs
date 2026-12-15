@@ -13,14 +13,9 @@ const browser=await chromium.launch(helper?{
   args:helper.args.filter(x=>!/(disable-web-security|allow-running-insecure-content)/.test(x)),
 }:{executablePath:process.env.ARROW_CHROMIUM_BIN||undefined});
 let f;
-try{
-  f=await startFixture();
-  const modules=['employees','salary','attendance','benefits','recruiting','lifecycle','leave','performance','academy','succession','dashboard','engagement'];
-  for(const [index,locale] of ['en','ar'].entries()){
+const protectedContext=async(index,locale)=>{
     const ctx=await browser.newContext({viewport:{width:locale==='ar'?390:1440,height:844}});
-    const page=await ctx.newPage();
     const jwt=await f.reviewerToken(index);
-    const crashes=[];page.on('pageerror',e=>crashes.push(e.message));
     await ctx.route(origin+'/**',async route=>{
       const inbound=route.request();
       const h=new Headers(await inbound.allHeaders());
@@ -31,6 +26,15 @@ try{
       if(r.headers.getSetCookie().length)headers['set-cookie']=r.headers.getSetCookie().join('\n');
       await route.fulfill({status:r.status,headers,body:Buffer.from(await r.arrayBuffer())});
     });
+    return ctx;
+};
+try{
+  f=await startFixture();
+  const modules=['employees','salary','attendance','benefits','recruiting','lifecycle','leave','performance','academy','succession','dashboard','engagement'];
+  for(const [index,locale] of ['en','ar'].entries()){
+    const ctx=await protectedContext(index,locale);
+    const page=await ctx.newPage();
+    const crashes=[];page.on('pageerror',e=>crashes.push(e.message));
     const response=await page.goto(origin+(locale==='ar'?'/portal/ar/':'/portal/'));
     assert.equal(response.status(),200);
     await page.locator('[data-cmd=demo-login]').click();
@@ -50,6 +54,53 @@ try{
     await ctx.close();
   }
   console.log('24 protected workerd/Chromium module navigation checks passed (English desktop and Arabic mobile).');
+  const loginAcademy=async(username,locale)=>{
+    const ctx=await protectedContext(0,locale);
+    const page=await ctx.newPage();
+    const path=locale==='ar'?'/portal/ar/':'/portal/';
+    const opened=await page.goto(origin+path+'?module=academy');
+    assert.equal(opened.status(),200);
+    await page.locator('input[type=email]').fill(username+'@arrowhr.example');
+    await page.locator('input[type=password]').fill('ArrowHR-Demo!2026');
+    await page.locator('input[type=password]').press('Enter');
+    await page.locator('aside.rail').waitFor({state:'attached'});
+    return {ctx,page};
+  };
+  const {ctx:hrContext,page:hr}=await loginAcademy('demo','en');
+  const course='Fictional protected Cairo training';
+  const instructions='Read the example and explain the fictional procedure.';
+  const evidence='أكملت مراجعة الإجراء الوهمي.';
+  await hr.getByRole('button',{name:'Add course',exact:true}).click();
+  const modal=hr.getByRole('dialog');
+  await modal.getByLabel('Course title').fill(course);
+  await modal.getByLabel('Course instructions (plain text)',{exact:true}).fill(instructions);
+  await modal.locator('select[name=status]').selectOption('active');
+  await modal.getByRole('button',{name:'Save',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  await hr.locator('select[name=courseId]').selectOption({label:course});
+  await hr.locator('select[name=employeeId]').selectOption({label:'Maya Faris'});
+  await hr.getByRole('button',{name:'Assign course',exact:true}).click();
+  await hr.getByText('Assigned',{exact:true}).waitFor();
+
+  const {ctx:learnerContext,page:learner}=await loginAcademy('employee','ar');
+  assert.equal(await learner.locator('html').getAttribute('dir'),'rtl');
+  assert.ok(await learner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await learner.getByText(instructions).count(),0);
+  await learner.getByRole('button',{name:'فتح الدورة',exact:true}).click();
+  await learner.getByText(instructions).waitFor();
+  await learner.getByLabel('ما الذي أكملته؟ استخدم النص فقط.',{exact:true}).fill(evidence);
+  await learner.getByRole('button',{name:'إرسال إثبات الإكمال',exact:true}).click();
+  await learner.getByText('تم تقديم إثبات الإكمال',{exact:true}).waitFor();
+
+  await hr.reload();
+  await hr.getByText(evidence).waitFor();
+  await hr.getByRole('button',{name:'Verify completion',exact:true}).click();
+  await hr.getByText('Completion verified',{exact:true}).waitFor();
+  await learner.reload();
+  await learner.getByText('تم التحقق من الإكمال',{exact:true}).waitFor();
+  assert.equal(await learner.getByRole('button',{name:'تأكيد الإكمال',exact:true}).count(),0);
+  await hrContext.close(); await learnerContext.close();
+  console.log('Protected workerd/Chromium: English HR assigned and verified, Arabic mobile learner opened, submitted and saw persisted completion.');
 }finally{
   await browser.close();
   await f?.dispose();
