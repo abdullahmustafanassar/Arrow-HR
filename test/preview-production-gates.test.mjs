@@ -13,7 +13,7 @@ hook.deregister();
 test('the production gateway rejects fixtures before a workspace store is opened',async()=>{
  const noWorkspace={getByName(){assert.fail('A preview request must not open the hosted workspace store');}};
  const hosts=['https://hr.arrowsolutions-eg.com','https://untrusted.example','http://127.0.0.1'];
- for(const host of hosts)for(const path of ['/api/employee-documents','/api/employee-documents/download','/api/workspace-preview/memberships','/api/workspace-preview/prove']){
+ for(const host of hosts)for(const path of ['/api/employee-documents','/api/employee-documents/download','/api/workspace-preview/memberships','/api/workspace-preview/prove','/api/workspace-preview/unlink']){
   const config={HR_PILOT:noWorkspace,...(!host.includes('127.0.0.1')?{HR_DOCUMENTS_FIXTURE:'1',HR_DOCUMENTS_BUCKET:{}}:{})};
   const r=await worker.fetch(new Request(host+path),config);
   assert.equal(r.status,404);
