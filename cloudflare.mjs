@@ -1,4 +1,5 @@
-import {documentLimit} from './employee-documents.mjs';
+import {documentLimit,fixtureScan} from './employee-documents.mjs';
+import {fixtureR2Store} from './fixture-r2-store.mjs';
 import {photoRequestLimit} from './employee-profile.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -14,7 +15,10 @@ const security={
 };
 function safeHeaders(extra={}){return new Headers({...security,...extra})}
 function apiError(status,message){return Response.json({error:message},{status,headers:safeHeaders({'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'})})}
-const fixtureHost=(env,host)=>env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET&&['localhost','127.0.0.1','[::1]'].includes(host);
+const stagedConfig=env=>env.HR_DOCUMENTS_FIXTURE_QUARANTINE==='1'&&!!env.HR_DOCUMENTS_PENDING_BUCKET&&env.HR_DOCUMENTS_PENDING_BUCKET!==env.HR_DOCUMENTS_BUCKET;
+const fixtureConfig=env=>env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET&&
+ (env.HR_DOCUMENTS_FIXTURE_QUARANTINE===undefined||stagedConfig(env));
+const fixtureHost=(env,host)=>fixtureConfig(env)&&['localhost','127.0.0.1','[::1]'].includes(host);
 let activeHashes=0;
 async function kdf(pass,salt){
  if(activeHashes>=2)throw Object.assign(new Error('Please retry sign-in in a moment.'),{status:503});
@@ -45,9 +49,12 @@ export class HrPilotStore extends DurableObject {
   this.db=db;
   this.storage=storage;
   this.env=env;
-  const fixture=env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET;
+  const fixture=fixtureConfig(env);
+  const staged=fixture&&stagedConfig(env);
+  const approved=fixture?(staged?fixtureR2Store(env.HR_DOCUMENTS_BUCKET):env.HR_DOCUMENTS_BUCKET):null;
   this.core=createCore({db,transaction:f=>storage.transactionSync(f),hostedPilot:!fixture,DEMO:fixture,
-   documentsBucket:fixture?env.HR_DOCUMENTS_BUCKET:null,
+   documentsBucket:approved,
+   documentsQuarantine:staged?{pending:fixtureR2Store(env.HR_DOCUMENTS_PENDING_BUCKET,{quarantined:true}),scan:fixtureScan}:undefined,
    documentsAllowed:req=>fixtureHost(env,new URL('http://'+req.headers.host).hostname),
    inviteHashes:String(env.HR_PILOT_INVITE_HASHES||'').split(',').filter(s=>/^[a-f0-9]{64}$/.test(s)),
    hashPassword:fixture?undefined:hashPassword,verifyPassword:fixture?undefined:verifyPassword});

@@ -19,6 +19,19 @@ test('the production gateway rejects fixtures before a workspace store is opened
   assert.equal(r.status,404);
   assert.ok(r.headers.get('Cache-Control')?.includes('no-store'));
  }
+ for(const env of [
+  {HR_DOCUMENTS_FIXTURE_QUARANTINE:'1'},
+  {HR_DOCUMENTS_FIXTURE_QUARANTINE:'unknown',HR_DOCUMENTS_PENDING_BUCKET:{}},
+ ]){
+  const r=await worker.fetch(new Request('http://127.0.0.1/api/employee-documents'),{
+   HR_DOCUMENTS_FIXTURE:'1',HR_DOCUMENTS_BUCKET:{},HR_PILOT:noWorkspace,...env
+  });
+  assert.equal(r.status,404);
+ }
+ const prod=await worker.fetch(new Request('https://hr.arrowsolutions-eg.com/api/employee-documents'),{
+  HR_DOCUMENTS_FIXTURE:'1',HR_DOCUMENTS_FIXTURE_QUARANTINE:'1',HR_DOCUMENTS_BUCKET:{},HR_DOCUMENTS_PENDING_BUCKET:{},HR_PILOT:noWorkspace
+ });
+ assert.equal(prod.status,404);
  let store;
  const r=await worker.fetch(new Request('http://127.0.0.1/api/employee-documents'),{
   HR_DOCUMENTS_FIXTURE:'1',HR_DOCUMENTS_BUCKET:{},

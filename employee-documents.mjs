@@ -13,6 +13,12 @@ function samplePdf(){
  return Buffer.from(pdf);
 }
 const fixture=samplePdf(),fixtureHash=digest(fixture);
+// Test double for the built-in fixture only. This is not a malware scanner.
+export function fixtureScan(bytes,{sha256,signal}){
+ const match=!signal.aborted&&bytes.length===fixture.length&&digest(bytes)===fixtureHash&&sha256===fixtureHash;
+ return {verdict:match?'clean':'inconclusive',sha256,signaturesUpdatedAtMs:Date.now()};
+}
+
 export const documentSchema=`
 CREATE TABLE IF NOT EXISTS employee_documents (
  tenant TEXT NOT NULL, id TEXT NOT NULL, owner TEXT NOT NULL, category TEXT NOT NULL,
@@ -103,10 +109,13 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
    const fresh=recheck();
    tx(()=>{run("UPDATE employee_documents SET state='ready' WHERE tenant=? AND id=?",r.tenant,r.id);audit(fresh,'upload',r.id);});
   }catch(err){
-   let removed=false;try{await bucket.delete(keyOf(r));removed=true;}catch{}
-   // Scanning failures retain a charged, invisible reservation for quarantine reconciliation.
-   // For the original fixture path, a failed/unverified delete also keeps the reservation.
-   if(removed&&!staged)tx(()=>run("DELETE FROM employee_documents WHERE tenant=? AND id=? AND state='reserved'",r.tenant,r.id));
+   // On staged failures, never blindly delete an object from either store:
+   // a disputed conditional write may have collided with a previously held key.
+   // A charged, invisible reservation stays for explicit reconciliation.
+   if(!staged){
+    let removed=false;try{await bucket.delete(keyOf(r));removed=true;}catch{}
+    if(removed)tx(()=>run("DELETE FROM employee_documents WHERE tenant=? AND id=? AND state='reserved'",r.tenant,r.id));
+   }
    if(err.status)throw err;
    fail('Storage unavailable; nothing was published.',503);
   }
