@@ -421,6 +421,16 @@ async function api(req,res,path){
    rate(req,'workspace-preview-proof',40);
    return json(res,200,tx(()=>switcher.prove(current,d,hash(jar(req).arrow_hr))));
   }
+  if(path==='/api/workspace-preview/unlink'){
+   rate(req,'workspace-preview-unlink',12);
+   if(!switcher.mayUnlink(current)||d.confirm!==true||Object.keys(d).length!==2||
+    typeof d.password!=='string'||d.password.length>128)fail('Unable to unlink workspace.',403);
+   const verified=await check(d.password,current.password);
+   const [latest]=getSession(req);
+   if(!latest||latest.id!==current.id||latest.password!==current.password)fail('Sign in again to unlink.',401);
+   if(!verified)fail('Current password was not accepted.',403);
+   return json(res,200,tx(()=>switcher.unlink(latest)));
+  }
   if(path==='/api/workspace-preview/accept'){
    rate(req,'workspace-preview-accept',60);
    return json(res,200,tx(()=>switcher.accept(current,d)));
