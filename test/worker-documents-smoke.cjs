@@ -51,6 +51,12 @@ const adapter=pathToFileURL(resolve(__dirname,'../fixture-r2-store.mjs')).href;
   assert.equal(down.status,200);assert.deepEqual(Buffer.from(await down.arrayBuffer()),bytes);
   assert.equal((await mf.dispatchFetch(base+path)).status,401);
   assert.equal((await mf.dispatchFetch('https://hr.arrowsolutions-eg.com'+prefix,{headers:{Cookie:cookie}})).status,404);
-  console.log('Worker + Durable Object + local R2 binding: two private R2 stores, synthetic promotion, isolated writes, and both access gates passed.');
+  const remove=prefix+'/delete?id='+created.id;
+  assert.equal((await mf.dispatchFetch(base+remove,{method:'POST',headers:{Cookie:cookie,Origin:base}})).status,200);
+  assert.equal((await mf.dispatchFetch(base+path,{headers:{Cookie:cookie}})).status,404);
+  assert.equal(await native.get(firstKey),null);
+  assert.deepEqual(Buffer.from(await quarantine.get(reservedKey).then(i=>i.arrayBuffer())),foreign);
+  assert.equal((await mf.dispatchFetch('https://hr.arrowsolutions-eg.com'+remove,{method:'POST',headers:{Cookie:cookie}})).status,404);
+  console.log('Worker + Durable Object + local R2 binding: two private R2 stores, synthetic promotion, owner deletion, isolated writes, and access gates passed.');
  }finally{await mf.dispose();}
 })().catch(e=>{console.error(e);process.exitCode=1})

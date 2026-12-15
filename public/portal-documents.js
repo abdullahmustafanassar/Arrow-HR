@@ -19,7 +19,10 @@ const documentUI=(()=>{
    box.setAttribute('aria-busy','true');
    try{
     const d=await api('employee-documents');if(!box.isConnected)return;
-    box.innerHTML=d.items.length?'<ul>'+d.items.map(x=>'<li class="actions"><span>'+esc(L(...(names[x.category]||names.other)))+' · '+date(x.created)+'</span><a class="btn sm" href="'+path+'/download?'+new URLSearchParams({id:x.id})+'" download>'+esc(L('Download PDF','تنزيل PDF'))+'</a></li>').join('')+'</ul>':'<p>'+esc(L('No files uploaded yet.','لم تُرفع ملفات بعد.'))+'</p>';
+    const button=(id,retry=false)=>'<button type="button" class="btn sm" data-doc-delete="'+esc(id)+'"'+(retry?' data-retry':'')+'>'+esc(retry?L('Retry cleanup','أعد محاولة الحذف'):L('Delete PDF','حذف PDF'))+'</button>';
+    const items=d.items.map(x=>'<li class="actions"><span>'+esc(L(...(names[x.category]||names.other)))+' · '+date(x.created)+'</span><a class="btn sm" href="'+path+'/download?'+new URLSearchParams({id:x.id})+'" download>'+esc(L('Download PDF','تنزيل PDF'))+'</a>'+(x.canDelete?button(x.id):'')+'</li>');
+    for(const x of d.cleanup||[])items.push('<li class="actions"><span>'+esc(L('Hidden; storage cleanup pending','الملف مخفي؛ تنظيف التخزين قيد الانتظار'))+'</span>'+button(x.id,true)+'</li>');
+    box.innerHTML=items.length?'<ul>'+items.join('')+'</ul>':'<p>'+esc(L('No files uploaded yet.','لم تُرفع ملفات بعد.'))+'</p>';
    }catch{if(box.isConnected)box.textContent=L('Unable to load documents. Sign in and try again.','تعذّر تحميل الوثائق. سجّل الدخول وحاول مجددًا.');}
    finally{box.setAttribute('aria-busy','false');}
   };
@@ -34,6 +37,16 @@ const documentUI=(()=>{
    }catch(e){
     note.textContent=e.message==='422'?L('Upload the example PDF provided above.','ارفع ملف PDF التجريبي المتاح أعلاه.'):L('Could not upload. Check your session and try again.','تعذّر الرفع. تحقّق من الجلسة وحاول مجددًا.');
    }finally{button.disabled=false;}
+  });
+  box.addEventListener('click',async e=>{
+   const control=e.target.closest('button[data-doc-delete]');if(!control||control.disabled)return;
+   if(!control.hasAttribute('data-retry')&&!window.confirm(L('Delete this fictional PDF?','هل تريد حذف ملف PDF التجريبي؟')))return;
+   control.disabled=true;
+   try{
+    const r=await fetch(path+'/delete?'+new URLSearchParams({id:control.dataset.docDelete}),{method:'POST',credentials:'same-origin'});
+    note.textContent=r.ok?L('Fictional PDF deleted.','تم حذف ملف PDF التجريبي.'):r.status===503?L('PDF hidden. You can retry storage cleanup.','تم إخفاء ملف PDF. يمكنك إعادة محاولة تنظيف التخزين.'):L('Could not delete the PDF.','تعذّر حذف ملف PDF.');
+   }catch{note.textContent=L('Could not confirm deletion. Check the list and retry.','تعذّر تأكيد الحذف. تحقّق من القائمة وحاول مجددًا.');}
+   finally{control.disabled=false;await load();}
   });
   load();
  }
