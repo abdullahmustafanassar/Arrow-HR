@@ -70,3 +70,58 @@ test('local workerd authentication, EN/AR portal, reviewer state isolation, quot
   }finally{await f.dispose();}
 });
 const debug=async r=>r.status===200?'':await r.clone().text();
+test('course evidence remains behind Access, private to the reviewer and learner, and resets with the synthetic DO',async()=>{
+  const f=await startFixture();
+  try{
+    const admin=await f.client(0), manager=await f.client(0), learner=await f.client(0), other=await f.client(1), anon=await f.client(null);
+    const call=(who,action,data={},options={})=>who('/api/action',{...options,data:{module:'academy',action,data}});
+    const state=async who=>{
+      const response=await who('/api/state');
+      assert.equal(response.status,200,await debug(response));
+      return response.json();
+    };
+    const auth=(who,username)=>who('/api/login',{data:{...f.login,email:username+'@arrowhr.example'}});
+    assert.equal((await anon('/portal-learning.js')).status,403);
+    assert.equal((await anon('/api/state')).status,403);
+    assert.equal((await admin('/portal-learning.js',{origin:'https://hr.arrowsolutions-eg.com'})).status,404);
+    assert.equal((await admin('/portal-learning.js')).status,200);
+    for(const [c,email] of [[admin,'demo'],[manager,'manager'],[learner,'employee'],[other,'demo']])
+      assert.equal((await auth(c,email)).status,200);
+    const notes='Read the synthetic scenarios and submit a short summary.';
+    const title='Fictional Cairo Academy induction';
+    const q=await call(admin,'create',{title,notes,status:'active'});
+    assert.equal(q.status,200,await debug(q));
+    const course=(await q.json()).records.academy.find(r=>r.title===title);
+    const prefix={courseId:course.id,employeeId:'E003'};
+    assert.equal((await call(anon,'assign-course',prefix)).status,403);
+    assert.equal((await call(admin,'assign-course',prefix,{requestOrigin:'https://example.test'})).status,403);
+    assert.equal((await call(manager,'assign-course',prefix)).status,403);
+    const assigned=await call(admin,'assign-course',prefix);
+    assert.equal(assigned.status,200,await debug(assigned));
+    const [{id}]=(await assigned.json()).learning;
+    assert.equal((await state(learner)).learning[0].instructions,undefined);
+    assert.equal((await state(learner)).records.academy.find(r=>r.id===course.id).data.notes,undefined);
+    assert.equal((await call(other,'verify-course',{id})).status,404);
+    assert.equal((await other('/api/state',{cookie:learner.cookie()})).status,401);
+    assert.deepEqual((await state(manager)).learning,[]);
+    assert.equal((await call(manager,'open-course',{id})).status,404);
+    const opening=await call(learner,'open-course',{id});
+    assert.equal(opening.status,200,await debug(opening));
+    assert.equal((await opening.json()).learning[0].instructions,notes);
+    const evidence='I finished the fictional course scenarios.';
+    const submit=await call(learner,'submit-course',{id,evidence});
+    assert.equal(submit.status,200,await debug(submit));
+    assert.equal((await submit.json()).learning[0].status,'submitted');
+    assert.equal((await call(learner,'verify-course',{id})).status,403);
+    assert.equal((await call(admin,'verify-course',{id})).status,200);
+    assert.equal((await state(learner)).learning[0].status,'completed');
+    assert.deepEqual((await state(other)).learning,[]);
+    assert.equal(JSON.stringify(await state(manager)).includes(evidence),false);
+    assert.equal(JSON.stringify((await state(admin)).records.audit).includes(evidence),false);
+    await f.applyStateFixture(0,'expire');
+    assert.equal((await learner('/api/state')).status,401);
+    assert.equal((await auth(admin,'demo')).status,200);
+    assert.deepEqual((await state(admin)).learning,[]);
+    assert.equal((await other('/api/state')).status,200);
+  }finally{await f.dispose();}
+});

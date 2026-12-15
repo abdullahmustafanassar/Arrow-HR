@@ -131,7 +131,7 @@ export class EgyptReviewerState extends DurableObject {
         all:(...args)=>sql.exec(q,...args).toArray(),get:(...args)=>sql.exec(q,...args).toArray()[0],
         run:(...args)=>sql.exec(q,...args).toArray()
       })};
-      this.service=createCore({db,transaction:f=>storage.transactionSync(f),DEMO:true,switchFixture:true,originOverride:internal});
+      this.service=createCore({db,transaction:f=>storage.transactionSync(f),DEMO:true,switchFixture:true,learningPilot:true,originOverride:internal});
     }
   }
   async alarm(){
