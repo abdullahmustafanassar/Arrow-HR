@@ -59,3 +59,70 @@ test('private PDF fixture: scoped reads, origin, quota, integrity, and fail-clos
   assert.equal((await a(url)).body.items.length,1);
  }finally{await new Promise(r=>http.close(r));db.close();}
 });
+
+test('quarantine gate clears only an exact clean fixture and denies pending, changed or revoked items',async()=>{
+ const db=new DatabaseSync(':memory:');
+ const tx=f=>{db.exec('BEGIN IMMEDIATE');try{const r=f();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
+ const pending=memoryDocumentBucket(), approved=memoryDocumentBucket();
+ let key, verdict='clean', during=async()=>{}, approvedWrites=0, scanCalls=0, scannerAborted=false;
+ const q={...pending,async put(k,b){key=k;await pending.put(k,b);}};
+ const a={...approved,async put(k,b){approvedWrites++;await approved.put(k,b);}};
+ const clock=()=>Date.UTC(2026,11,15);
+ const {api,json}=createCore({db,transaction:tx,DEMO:true,documentsBucket:a,documentsAllowed:r=>r.headers.host.startsWith('127.0.0.1:'),
+  documentsQuarantine:{pending:q,clock,async scan(bytes,{sha256,signal}){
+   scanCalls++; assert.equal(signal.aborted,false);
+   assert.match(bytes.toString(),/fictional test document/);
+   await during();
+   if(verdict==='error')throw Error('a scanner-specific private diagnostic');
+   if(verdict==='timeout'){await new Promise(resolve=>signal.addEventListener('abort',()=>{scannerAborted=true;resolve();},{once:true}));}
+   return {verdict:verdict==='stale'||verdict==='mismatch'?'clean':verdict,sha256:verdict==='mismatch'?'0'.repeat(64):sha256,
+    signaturesUpdatedAtMs:verdict==='stale'?clock()-49*60*60*1000:clock()-1000};
+  }}
+ });
+ const http=createServer(async(req,res)=>{try{await api(req,res,new URL(req.url,'http://localhost').pathname);}catch(e){json(res,e.status||500,{error:e.status?e.message:'Internal error'});}});
+ await new Promise(r=>http.listen(0,'127.0.0.1',r));
+ const base='http://127.0.0.1:'+http.address().port, url='/api/employee-documents';
+ const client=()=>{let cookie='';return async(path,data)=>{
+  const binary=Buffer.isBuffer(data),headers={cookie,...(data?{origin:base,'content-type':binary?'application/pdf':'application/json'}:{})};
+  const r=await fetch(base+path,{method:data?'POST':'GET',headers,body:binary?data:data?JSON.stringify(data):undefined});
+  cookie=r.headers.getSetCookie()[0]?.split(';')[0]||cookie;
+  return {status:r.status,body:r.headers.get('content-type')?.includes('pdf')?Buffer.from(await r.arrayBuffer()):await r.json()};
+ }};
+ const admin=client(), employee=client();
+ const get=(id,who=employee)=>who(url+'/download?id='+id);
+ const login=(c,email)=>c('/api/login',{email,password:'ArrowHR-Demo!2026',view:'directory'});
+ try{
+  assert.equal((await login(admin,'demo@arrowhr.example')).status,200);
+  assert.equal((await login(employee,'employee@arrowhr.example')).status,200);
+  const sample=(await employee(url+'/fixture')).body;
+  const send=(b=sample)=>employee(url+'?category=contract',b);
+  assert.equal((await send(Buffer.from('%PDF-1.4 fake'))).status,422);
+  assert.equal(scanCalls,0);
+  let duringId;
+  during=async()=>{
+   duringId=key.split('/').at(-1).slice(0,-4);
+   assert.ok(await pending.get(key)); assert.equal(await approved.get(key.slice('quarantine/'.length)),null);
+   assert.equal((await get(duringId)).status,404); assert.equal((await get(duringId,admin)).status,404);
+  };
+  const ok=await send();assert.equal(ok.status,201);
+  assert.equal(duringId,ok.body.id);assert.deepEqual((await get(ok.body.id)).body,sample);
+  assert.equal(await pending.get(key),null);
+  for(const v of ['infected','inconclusive','mismatch','stale','error','timeout']){
+   verdict=v;const rejected=await send();assert.equal(rejected.status,503);
+   assert.equal(rejected.body.error,'Storage unavailable; nothing was published.');
+   assert.ok(await pending.get(key));assert.equal((await get(duringId,admin)).status,404);
+  }
+  assert.equal(scannerAborted,true);
+  verdict='clean';
+  during=async()=>{await pending.put(key,Buffer.alloc(sample.length));};
+  assert.equal((await send()).status,503);
+  during=async()=>{
+   const denied=await admin('/api/action',{module:'users',action:'deactivate',data:{id:'demo-employee'}});
+   assert.equal(denied.status,200);
+  };
+  assert.equal((await send()).status,401);
+  assert.equal(approvedWrites,1);
+  assert.equal((await admin(url)).body.items.length,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM employee_documents WHERE state='reserved'").get().n,8);
+ }finally{await new Promise(r=>http.close(r));db.close();}
+});
