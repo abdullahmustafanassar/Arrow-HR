@@ -2,7 +2,7 @@ import {workspaceSwitchPreview} from './workspace-switch-preview.mjs';
 import {documentSchema,makeDocumentPilot} from './employee-documents.mjs';
 import {workspaceAccessSchema,makeWorkspaceAccess} from './workspace-access.mjs';
 import {registerSchema,makeWorkforceRegister} from './workforce-registers.mjs';
-import {attributionSchema,sourceAttribution,reportableSource,displayAttribution,holdsLeaveForHr} from './entity-attribution.mjs';
+import {attributionSchema,sourceAttribution,reportableSource,displayAttribution,holdsLeaveForHr,holdsAttendanceForHr,crossesEntityOnAttendance} from './entity-attribution.mjs';
 import {entityAccessSchema,makeLegalEntityAccess} from './legal-entity-access.mjs';
 import {employeeDirectorySchema,makeEmployeeDirectory} from './employee-directory.mjs';
 import {entitySchema,makeLegalEntities} from './legal-entities.mjs';
@@ -68,9 +68,10 @@ const accounts=buildAccounts({all,one,run,fail,access,txt,now,listCapabilities:w
 function user(u){return u?{id:u.id,email:u.email,name:u.name,role:u.role,capabilities:workspaceAccess.list(u)}:null;}
 function org(w,u){if(!w)return null;const s=JSON.parse(w.settings);if(u.role!=='admin'){delete s.siteLat;delete s.siteLng;}return {id:w.id,name:w.name,settings:s,trialEnds:w.trial_ends,trialActive:Date.parse(w.trial_ends)>Date.now(),plan:w.plan,demo:w.plan==='demo'};}
 function add(t,m,own,title,status,data,x=id()){const at=now();run('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)',t,m,x,title,status,JSON.stringify(data),own,at,at);return x;}
-function attributedAdd(u,module,title,status,data,start,end=start){
+function attributedAdd(u,module,title,status,data,start,end=start,attendanceReview){
  const x=add(u.tenant,module,u.id,title,status,data);
  const snapshot=sourceAttribution(u.tenant,u.employee_id,start,end,all);
+ if(attendanceReview)snapshot.attendanceReview=attendanceReview;
  run('INSERT INTO source_entity_attribution(tenant,module,source_id,snapshot) VALUES(?,?,?,?)',u.tenant,module,x,JSON.stringify(snapshot));
  return x;
 }
@@ -85,13 +86,16 @@ const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,n
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
 const directoryShell=(u,w,req)=>({directoryOnly:true,...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),documentPilot:!!req&&documentPilot.canUse(req,u,w),records:{}});
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
-const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map});
+function attendanceReviewRequired(r){
+ if(r.status!=='exception-requested'||!r.entity_attribution)return false;
+ const employeeId=one('SELECT employee_id FROM users WHERE tenant=? AND id=?',r.tenant,r.owner||'')?.employee_id;
+ return holdsAttendanceForHr(r,employeeId,all);
+}
+const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map,attendanceReviewRequired});
 function state(u,w,req){
  const profileInfo=profiles.metadata(u);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
- const sourceQuery=u.role==='admin'
-  ? 'SELECT r.*,a.snapshot AS entity_attribution FROM records r LEFT JOIN source_entity_attribution a ON a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id WHERE r.tenant=? AND r.status!=? ORDER BY r.updated DESC LIMIT 4000'
-  : "SELECT r.*,CASE WHEN r.module='leave' AND r.status='pending' AND json_extract(a.snapshot,'$.status')='mixed' THEN 1 ELSE 0 END AS hr_review FROM records r LEFT JOIN source_entity_attribution a ON r.module='leave' AND a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id WHERE r.tenant=? AND r.status!=? ORDER BY r.updated DESC LIMIT 4000";
+ const sourceQuery='SELECT r.*,a.snapshot AS entity_attribution FROM records r LEFT JOIN source_entity_attribution a ON a.tenant=r.tenant AND a.module=r.module AND a.source_id=r.id WHERE r.tenant=? AND r.status!=? ORDER BY r.updated DESC LIMIT 4000';
  for(const r of all(sourceQuery,u.tenant,'archived')){
   if(!Object.hasOwn(records,r.module))continue;
   if(workforceModules.includes(r.module)&&!mayReadWorkforce(u,r,teamUser))continue;
@@ -103,8 +107,9 @@ function state(u,w,req){
   const item=map(r);
   if(r.module==='leave'){
    item.own=r.owner===u.id;
-   if(r.status==='pending'&&(r.hr_review===1||holdsLeaveForHr(r.entity_attribution)))item.requiresHrReview=true;
+   if(r.status==='pending'&&(holdsLeaveForHr(r.entity_attribution)))item.requiresHrReview=true;
   }
+  if(r.module==='attendance'&&attendanceReviewRequired(r))item.requiresHrReview=true;
   if(u.role==='admin'&&reportableSource(r.module))item.entityAttribution=displayAttribution(r.entity_attribution);
   records[r.module].push(r.module==='employees'?profiles.employee(u,r,item,profileInfo):(workforceModules.includes(r.module)?{...item,own:r.owner===u.id}:item));
  }
@@ -206,13 +211,18 @@ function attendance(req,res,u,a,d,s){
   run('UPDATE devices SET status=?,updated=? WHERE tenant=? AND id=?',a==='approve-device'?'approved':'revoked',now(),u.tenant,x);return x;
  }
  if(a==='exception'){
-  const date=dt(d.date||localDay(s.timezone));
-  return attributedAdd(u,'attendance',u.name,'exception-requested',{date,reason:txt(d.reason||d.notes,400)},date);
+  const submittedDay=localDay(s.timezone),date=dt(d.date||submittedDay);
+  const crossesEntity=crossesEntityOnAttendance(u.tenant,u.employee_id,submittedDay,date,all);
+  return attributedAdd(u,'attendance',u.name,'exception-requested',{date,reason:txt(d.reason||d.notes,400)},date,date,{submittedDay,crossesEntity});
  }
  if(a==='resolve-exception'){
   access(u,'admin','manager');const r=find(u,'attendance',d.id);
   if(!teamUser(u,r.owner))fail('This employee is outside your scope.',403);
   if(r.status!=='exception-requested')fail('Only pending exceptions can be reviewed.',409);
+  if(u.role==='manager'){
+   const entity_attribution=one("SELECT snapshot FROM source_entity_attribution WHERE tenant=? AND module='attendance' AND source_id=?",u.tenant,r.id)?.snapshot;
+   if(attendanceReviewRequired({...r,entity_attribution}))fail('This attendance exception requires HR review.',403);
+  }
   return change(u,r,d.approved===true?'exception-approved':'exception-rejected');
  }
  if(!['check-in','check-out'].includes(a))fail('Unsupported attendance action.');

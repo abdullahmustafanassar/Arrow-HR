@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createCore} from '../core.mjs';
 
-test('time and leave preserve attribution; mixed requests require a separate HR decision',async()=>{
+test('attendance and leave preserve attribution; qualifying transfers require an HR decision',async()=>{
  const db=new DatabaseSync(':memory:');
  db.exec('PRAGMA foreign_keys=ON;');
  const tx=f=>{db.exec('BEGIN IMMEDIATE');try{const r=f();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -44,7 +44,9 @@ test('time and leave preserve attribution; mixed requests require a separate HR 
    return row;
   };
   const noAssignment=await exception(today,'Before assignment');
+  let futureBeforeSchedule;
   for(const [name,code,country] of [['Egypt Payroll Entity','EGYPT','EG'],['UK Operations','UK','GB']]){
+   if(code==='UK')futureBeforeSchedule=await exception(date(3),'Filed before scheduling transfer');
    await legal('create-entity',{name,code,country,activeFrom:today});
    const entity=(await read(a,'/api/legal-entities?q='+code)).items[0];
    await legal('create-position',{entityId:entity.id,title:name,code:code+'-P',activeFrom:today});
@@ -56,7 +58,38 @@ test('time and leave preserve attribution; mixed requests require a separate HR 
   const egypt=(await read(a)).records.attendance.find(r=>r.id===cur.id).entityAttribution;
   assert.equal(egypt.status,'attributed');
   assert.equal(egypt.name,'Egypt Payroll Entity');
+  const lastDay=await exception(date(2),'Final day before transfer');
+  const firstDay=await exception(date(3),'First day in new entity');
   const future=await exception(date(4),'Future-date exception');
+  await ok(m,'attendance','resolve-exception',{id:lastDay.id,approved:true});
+  for(const c of [a,m,e]){
+   const page=(await read(c,'/api/attendance-register?status=exception-requested')).items;
+   for(const x of [firstDay,future,futureBeforeSchedule]){
+    const row=page.find(y=>y.id===x.id);
+    assert.equal(row?.requiresHrReview,true);
+    assert.ok(!JSON.stringify(row).includes('submittedDay'));
+    if(c!==a)assert.ok(!Object.hasOwn(row,'entityAttribution'));
+   }
+  }
+  assert.equal((await read(e)).records.attendance.find(r=>r.id===firstDay.id).requiresHrReview,true);
+  // Only the tenant's HR administrator can review these exceptions.
+  for(const x of [firstDay,future,futureBeforeSchedule]){
+   assert.equal((await play(m,'attendance','resolve-exception',{id:x.id,approved:true}))[0],403);
+   assert.equal((await play(m,'attendance','resolve-exception',{id:x.id,approved:false}))[0],403);
+   assert.equal((await play(b,'attendance','resolve-exception',{id:x.id,approved:true}))[0],404);
+  }
+  assert.ok(!(await read(a,'/api/workflow-tasks')).items.some(t=>[firstDay,future,futureBeforeSchedule].some(x=>x.id===t.sourceId)));
+  db.prepare("INSERT INTO records VALUES('demo','payroll','locked-transfer','Locked reference estimate','locked',?,'demo-admin',?,?)").run(JSON.stringify({currency:'EGP',net:12345}),today,today);
+  const oldPayroll=(await read(a)).records.payroll;
+  assert.ok(oldPayroll.some(r=>r.id==='locked-transfer'&&r.status==='locked'));
+  await ok(a,'attendance','resolve-exception',{id:firstDay.id,approved:true});
+  await ok(a,'attendance','resolve-exception',{id:futureBeforeSchedule.id,approved:false});
+  assert.equal((await play(a,'attendance','resolve-exception',{id:firstDay.id,approved:true}))[0],409);
+  assert.equal((await read(a,'/api/workflow-tasks')).items.filter(t=>t.sourceId===firstDay.id).length,1);
+  assert.equal((await read(a,'/api/workflow-tasks')).items.filter(t=>t.sourceId===futureBeforeSchedule.id).length,0);
+  assert.deepEqual((await read(a)).records.payroll,oldPayroll);
+  await ok(m,'attendance','resolve-exception',{id:noAssignment.id,approved:false});
+
   assert.equal((await read(a)).records.attendance.find(r=>r.id===future.id).entityAttribution.country,'GB');
   const inSession=await ok(e,'attendance','check-in');
   const punch=inSession.records.attendance.find(r=>r.status==='checked-in');
@@ -95,7 +128,7 @@ test('time and leave preserve attribution; mixed requests require a separate HR 
   assert.equal((await read(a,'/api/workflow-tasks')).items.filter(t=>t.sourceId===crossing.id).length,1);
   // Simulate genuine pre-release pending source, not a newly computed snapshot.
   db.prepare("INSERT INTO records VALUES('demo','attendance','legacy-exception','Old exception','exception-requested',?,'demo-employee',?,?)").run(JSON.stringify({date:today,reason:'legacy'}),today,today);
-  await ok(a,'attendance','resolve-exception',{id:'legacy-exception',approved:true});
+  await ok(m,'attendance','resolve-exception',{id:'legacy-exception',approved:true});
   const adminTasks=(await read(a,'/api/workflow-tasks')).items;
   const adminTask=adminTasks.find(t=>t.sourceId===cur.id);
   assert.deepEqual(adminTask.entityAttribution,egypt);
@@ -109,6 +142,12 @@ test('time and leave preserve attribution; mixed requests require a separate HR 
   assert.ok(!JSON.stringify(managerRows).includes('Egypt Payroll Entity'));
   assert.deepEqual((await read(b,'/api/workflow-tasks')).items,[]);
   assert.equal((await read(b)).records.attendance.length,0);
+  await ok(a,'users','set-role',{id:'demo-manager',role:'employee'});
+  assert.equal((await play(m,'attendance','resolve-exception',{id:future.id,approved:true}))[0],401);
+  assert.equal((await m('/api/login',{email:'manager@arrowhr.example',password:'ArrowHR-Demo!2026'}))[0],200);
+  assert.equal((await play(m,'attendance','resolve-exception',{id:future.id,approved:true}))[0],403);
+  await ok(a,'attendance','resolve-exception',{id:future.id,approved:true});
+  assert.deepEqual((await read(a)).records.payroll,oldPayroll);
   db.exec("CREATE TRIGGER deny_snapshot BEFORE INSERT ON source_entity_attribution BEGIN SELECT RAISE(ABORT,'test-only error'); END;");
   assert.equal((await play(e,'attendance','exception',{date:today,reason:'Should roll back'}))[0],500);
   assert.ok(!(await read(a)).records.attendance.some(r=>r.data.reason==='Should roll back'));

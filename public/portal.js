@@ -159,7 +159,8 @@ const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
  if(editable.includes(m)&&admin())b+=btn(L('Edit','تعديل'),'edit@'+m,{id:r.id,cls:'sm'});
  if(m==='employees'&&admin()&&!r.data?.hasAccount)b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
- if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested')b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
+ if(['attendance','reports'].includes(m)&&r.requiresHrReview)b+='<span class="fine">'+esc(L('HR review required','مراجعة الموارد البشرية مطلوبة'))+'</span>';
+ if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested'&&(!r.requiresHrReview||admin()))b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
  if(m==='leave'&&r.requiresHrReview)b+='<span class="fine">'+esc(L('HR review required','مراجعة الموارد البشرية مطلوبة'))+'</span>';
  if(m==='leave'&&elevated()&&!r.own&&r.status==='pending'&&(!r.requiresHrReview||admin()))b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
  if((m==='payroll'||m==='salary')&&admin()&&r.status==='draft')b+=btn(L('Approve','اعتماد'),'approve@payroll',{id:r.id,cls:'sm'});

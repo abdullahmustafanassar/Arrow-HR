@@ -21,6 +21,24 @@ export function sourceAttribution(tenant,employeeId,start,end,all){
  return {status:'attributed',entityId:row.entity_id,name:row.name,code:row.code,country:row.country};
 }
 export const reportableSource=module=>module==='attendance'||module==='leave';
-export const displayAttribution=snapshot=>snapshot?JSON.parse(snapshot):{status:'legacy'};
+export function displayAttribution(snapshot){
+ if(!snapshot)return {status:'legacy'};
+ const {attendanceReview,...attribution}=JSON.parse(snapshot);
+ return attribution;
+}
+
+export function crossesEntityOnAttendance(tenant,employeeId,submittedDay,workDay,all){
+ if(!employeeId||!workDay||workDay<=submittedDay)return false;
+ const atSubmission=sourceAttribution(tenant,employeeId,submittedDay,submittedDay,all);
+ const atWork=sourceAttribution(tenant,employeeId,workDay,workDay,all);
+ return atSubmission.status==='attributed'&&atWork.status==='attributed'&&atSubmission.entityId!==atWork.entityId;
+}
+
+export function holdsAttendanceForHr(r,employeeId,all){
+ if(r.status!=='exception-requested'||!r.entity_attribution)return false;
+ const review=JSON.parse(r.entity_attribution).attendanceReview;
+ if(!review?.submittedDay)return false;
+ return review.crossesEntity||crossesEntityOnAttendance(r.tenant,employeeId,review.submittedDay,JSON.parse(r.data).date,all);
+}
 
 export const holdsLeaveForHr=snapshot=>displayAttribution(snapshot).status==='mixed';
