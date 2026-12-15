@@ -98,7 +98,7 @@ async function api(path,body){
  if(body&&lightweight(module)&&['login','action','employee-photo'].includes(path))body={...body,view:'directory'};
  const response=await fetch('/api/'+path,body===undefined?{credentials:'same-origin',cache:'no-store'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const out=await response.json().catch(()=>({}));
- if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
+ if(!response.ok)throw Object.assign(new Error((out.error==='This leave request requires HR review.'?L('This leave request requires HR review.','يتطلب طلب الإجازة هذا مراجعة الموارد البشرية.'):out.error)||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
  return out;
 }
 const directoryShell=s=>({directoryOnly:true,workspaceSwitchPreview:s.workspaceSwitchPreview,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,documentPilot:s.documentPilot,records:{}});
@@ -159,8 +159,10 @@ const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
  if(editable.includes(m)&&admin())b+=btn(L('Edit','تعديل'),'edit@'+m,{id:r.id,cls:'sm'});
  if(m==='employees'&&admin()&&!r.data?.hasAccount)b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
- if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested')b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
- if(m==='leave'&&elevated()&&!r.own&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
+ if(['attendance','reports'].includes(m)&&r.requiresHrReview)b+='<span class="fine">'+esc(L('HR review required','مراجعة الموارد البشرية مطلوبة'))+'</span>';
+ if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested'&&(!r.requiresHrReview||admin()))b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
+ if(m==='leave'&&r.requiresHrReview)b+='<span class="fine">'+esc(L('HR review required','مراجعة الموارد البشرية مطلوبة'))+'</span>';
+ if(m==='leave'&&elevated()&&!r.own&&r.status==='pending'&&(!r.requiresHrReview||admin()))b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
  if((m==='payroll'||m==='salary')&&admin()&&r.status==='draft')b+=btn(L('Approve','اعتماد'),'approve@payroll',{id:r.id,cls:'sm'});
  if((m==='payroll'||m==='salary')&&admin()&&r.status==='approved')b+=btn(L('Lock','إقفال'),'lock@payroll',{id:r.id,cls:'sm'});
  if(m==='devices'&&admin()&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve-device@attendance',{id:r.id,cls:'sm'});
