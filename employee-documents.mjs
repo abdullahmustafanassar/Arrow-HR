@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS employee_documents (
  bytes INTEGER NOT NULL CHECK(bytes>0), state TEXT NOT NULL CHECK(state IN ('reserved','ready')),
  created TEXT NOT NULL, PRIMARY KEY(tenant,id)
 );
+CREATE TABLE IF NOT EXISTS employee_document_cleanup (
+ tenant TEXT NOT NULL,id TEXT NOT NULL,owner TEXT NOT NULL,PRIMARY KEY(tenant,id)
+);
+CREATE INDEX IF NOT EXISTS employee_document_cleanup_owner ON employee_document_cleanup(tenant,owner);
 CREATE INDEX IF NOT EXISTS employee_documents_list ON employee_documents(tenant,owner,created DESC,id DESC) WHERE state='ready';
 CREATE INDEX IF NOT EXISTS employee_documents_workspace ON employee_documents(tenant,created DESC,id DESC) WHERE state='ready';
 `;
@@ -40,6 +44,7 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
  // Keys never contain a filename, category, personal identifier or an untrusted pathname.
  const keyOf=r=>'doc-fixtures/'+r.tenant+'/'+r.id+'.pdf';
  const info=({id,category,bytes,created})=>({id,category,bytes,created});
+ const docId=query=>{const x=query.get('id');if(!x||!/^[a-f0-9-]{36}$/.test(x))fail('Document not found.',404);return x;};
  function attachment(res,b,name){
   res.setHeader('Content-Type','application/pdf');
   res.setHeader('Content-Disposition','attachment; filename="'+name+'"');
@@ -61,13 +66,13 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
    if(path==='/api/employee-documents'){
     const family=u.role==='admin'?all("SELECT * FROM employee_documents WHERE tenant=? AND state='ready' ORDER BY created DESC,id DESC LIMIT 75",u.tenant):
      all("SELECT * FROM employee_documents WHERE tenant=? AND owner=? AND state='ready' ORDER BY created DESC,id DESC LIMIT 75",u.tenant,u.id);
-    return json(res,200,{items:family.map(info),mode:'fictional-only'});
+    const cleanup=all("SELECT id FROM employee_document_cleanup WHERE tenant=? AND owner=? LIMIT 75",u.tenant,u.id);
+    return json(res,200,{items:family.map(r=>({...info(r),canDelete:r.owner===u.id})),cleanup,mode:'fictional-only'});
    }
    if(path==='/api/employee-documents/fixture')return attachment(res,fixture,'arrow-hr-fictional-example.pdf');
    if(path==='/api/employee-documents/download'){
     rate(req,'document-download',75);
-    const x=query.get('id');
-    if(!x||!/^[a-f0-9-]{36}$/.test(x))fail('Document not found.',404);
+    const x=docId(query);
     const row=one("SELECT * FROM employee_documents WHERE tenant=? AND id=? AND state='ready'",u.tenant,x);
     if(!row||(row.owner!==u.id&&u.role!=='admin'))fail('Document not found.',404);
     const f=await bucket.get(keyOf(row));
@@ -76,13 +81,42 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
     if(out.length!==row.bytes||digest(out)!==fixtureHash)fail('Document unavailable.',404);
     const current=recheck();
     if(current.role!=='admin'&&row.owner!==current.id)fail('Document not found.',404);
-    tx(()=>audit(current,'download',row.id));
+    tx(()=>{
+     if(!one("SELECT id FROM employee_documents WHERE tenant=? AND id=? AND state='ready'",current.tenant,row.id))fail('Document not found.',404);
+     audit(current,'download',row.id);
+    });
     return attachment(res,out,'arrow-hr-fictional-'+row.id+'.pdf');
    }
    fail('Not found.',404);
   }
-  if(req.method!=='POST'||path!=='/api/employee-documents')fail('Method not allowed.',405);
+  if(req.method!=='POST')fail('Method not allowed.',405);
   if(req.headers.origin!==expectedOrigin)fail('Only same-origin requests are accepted.',403);
+  if(path==='/api/employee-documents/delete'){
+   rate(req,'document-delete',30);
+   const x=docId(query),fresh=recheck();
+   const row=tx(()=>{
+    const r=one('SELECT * FROM employee_documents WHERE tenant=? AND id=? AND owner=?',fresh.tenant,x,fresh.id);
+    if(!r)fail('Document not found.',404);
+    if(r.state==='ready'){
+     run("UPDATE employee_documents SET state='reserved' WHERE tenant=? AND id=?",fresh.tenant,x);
+     run('INSERT INTO employee_document_cleanup VALUES(?,?,?)',fresh.tenant,x,fresh.id);
+     audit(fresh,'delete-requested',x);
+    }else if(!one('SELECT id FROM employee_document_cleanup WHERE tenant=? AND id=? AND owner=?',fresh.tenant,x,fresh.id))fail('Document not found.',404);
+    return r;
+   });
+   // Only previously published objects reach this path. Quarantine failures never do.
+   // A failed cleanup keeps the hidden row charged until its object is removed.
+   try{await bucket.delete(keyOf(row));}
+   catch{fail('Document hidden; storage cleanup can be retried.',503);}
+   tx(()=>{
+    if(!one('SELECT id FROM employee_document_cleanup WHERE tenant=? AND id=? AND owner=?',row.tenant,x,row.owner))return;
+    audit(fresh,'delete-completed',x);
+    run('DELETE FROM employee_document_cleanup WHERE tenant=? AND id=?',row.tenant,x);
+    run("DELETE FROM employee_documents WHERE tenant=? AND id=? AND state='reserved'",row.tenant,x);
+   });
+   return json(res,200,{status:'removed'});
+  }
+  if(path!=='/api/employee-documents')fail('Method not allowed.',405);
   rate(req,'document-upload',30);
   if(req.headers['content-type']!=='application/pdf')fail('Use the supplied fictional PDF.',415);
   const category=query.get('category');
