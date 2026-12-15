@@ -27,18 +27,18 @@ export function displayAttribution(snapshot){
  return attribution;
 }
 
-export function crossesEntityOnAttendance(tenant,employeeId,submittedDay,workDay,all){
+export function crossesEntityOnAttendance(tenant,employeeId,submittedDay,workDay,all,atDate=(tenant,employeeId,day)=>sourceAttribution(tenant,employeeId,day,day,all)){
  if(!employeeId||!workDay||workDay<=submittedDay)return false;
- const atSubmission=sourceAttribution(tenant,employeeId,submittedDay,submittedDay,all);
- const atWork=sourceAttribution(tenant,employeeId,workDay,workDay,all);
+ const atSubmission=atDate(tenant,employeeId,submittedDay);
+ const atWork=atDate(tenant,employeeId,workDay);
  return atSubmission.status==='attributed'&&atWork.status==='attributed'&&atSubmission.entityId!==atWork.entityId;
 }
 
-export function holdsAttendanceForHr(r,employeeId,all){
+export function holdsAttendanceForHr(r,employeeForOwner,all,atDate){
  if(r.status!=='exception-requested'||!r.entity_attribution)return false;
  const review=JSON.parse(r.entity_attribution).attendanceReview;
  if(!review?.submittedDay)return false;
- return review.crossesEntity||crossesEntityOnAttendance(r.tenant,employeeId,review.submittedDay,JSON.parse(r.data).date,all);
+ return review.crossesEntity||crossesEntityOnAttendance(r.tenant,employeeForOwner(r.tenant,r.owner),review.submittedDay,JSON.parse(r.data).date,all,atDate);
 }
 
 export const holdsLeaveForHr=snapshot=>displayAttribution(snapshot).status==='mixed';

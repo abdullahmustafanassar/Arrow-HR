@@ -33,3 +33,9 @@
 2. Complete reviewed real-account verification/recovery and run a protected pilot for organisation linking before activation.
 3. Add private upload quarantine/scanning, regional storage review, document-type entitlements, retention and deletion tests before storing real documents.
 4. Validate country-specific policy and payroll with authorised reviewers and agreed fixtures; release payslips and statutory outputs separately. Build the remaining product modules from the table rather than treating a screenshot as a released capability.
+
+### Pending attendance register: synthetic volume check (15 December)
+
+An isolated in-memory SQLite run traversed 10,000 pending exceptions through the HTTP register: 200 HR pages and 100 pages each for manager and employee, with no duplicate or missing rows, and zero rows for a separate organisation. The fixture mixes saved transfer holds, transfers scheduled after submission, ordinary same-entity exceptions, and legacy rows. The regression checks role-scoped labels, next-request assignment changes, replay protection and one HR handoff, and byte-for-byte preservation of historical attendance and a locked payroll row.
+
+The first run made up to 110 ownership/assignment queries on a 50-row HR page (100 for manager or employee). Request-local reuse reduced these to eight for HR and four for manager or employee on this two-owner fixture. Approval decisions still read current data independently, and no results are cached across requests. A page of all distinct employees/dates will see less reuse. This is a local functional and query-count check, not production load, multi-tenant concurrency, or latency certification.

@@ -86,12 +86,20 @@ const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,n
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
 const directoryShell=(u,w,req)=>({directoryOnly:true,...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),documentPilot:!!req&&documentPilot.canUse(req,u,w),records:{}});
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
-function attendanceReviewRequired(r){
- if(r.status!=='exception-requested'||!r.entity_attribution)return false;
- const employeeId=one('SELECT employee_id FROM users WHERE tenant=? AND id=?',r.tenant,r.owner||'')?.employee_id;
- return holdsAttendanceForHr(r,employeeId,all);
+const attendanceOwner=(tenant,owner)=>one('SELECT employee_id FROM users WHERE tenant=? AND id=?',tenant,owner||'')?.employee_id;
+const attendanceReviewRequired=r=>holdsAttendanceForHr(r,attendanceOwner,all);
+function attendanceReviewForPage(){
+ // A page is read synchronously. Never reuse these results across requests or decisions.
+ const owners=new Map(),dates=new Map();
+ const cached=(cache,key,load)=>{
+  if(!cache.has(key))cache.set(key,load());
+  return cache.get(key);
+ };
+ const owner=(tenant,id)=>cached(owners,JSON.stringify([tenant,id]),()=>attendanceOwner(tenant,id));
+ const atDate=(tenant,employee,day)=>cached(dates,JSON.stringify([tenant,employee,day]),()=>sourceAttribution(tenant,employee,day,day,all));
+ return r=>holdsAttendanceForHr(r,owner,all,atDate);
 }
-const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map,attendanceReviewRequired});
+const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map,attendanceReviewForPage});
 function state(u,w,req){
  const profileInfo=profiles.metadata(u);
  const records=Object.fromEntries([...mods,'vacations','salary','devices','audit'].map(k=>[k,[]]));
