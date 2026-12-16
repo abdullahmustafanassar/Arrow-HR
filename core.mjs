@@ -1,3 +1,4 @@
+import {analyticsSchema,workforceAnalytics} from './workforce-analytics.mjs';
 import {workspaceSwitchPreview} from './workspace-switch-preview.mjs';
 import {documentSchema,makeDocumentPilot} from './employee-documents.mjs';
 import {workspaceAccessSchema,makeWorkspaceAccess} from './workspace-access.mjs';
@@ -38,7 +39,7 @@ ${entityAccessSchema}
 ${attributionSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
-db.exec(employeeDirectorySchema+registerSchema+workspaceAccessSchema+(documentsBucket?documentSchema:''));
+db.exec(analyticsSchema+employeeDirectorySchema+registerSchema+workspaceAccessSchema+(documentsBucket?documentSchema:''));
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
 const tx=transaction;
 let switcher;
@@ -495,6 +496,15 @@ async function api(req,res,path){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
    return json(res,200,path==='/api/workflow-tasks'?enterpriseWorkflows.list(u,search):enterpriseWorkflows.listAssignees(u,search));
+  }
+  if(path==='/api/workforce-analytics'){
+   const query=new URL(req.url,expectedOrigin(req)).searchParams;
+   const result=workforceAnalytics({u,query,dt,all,one,today:u?localDay(JSON.parse(w.settings).timezone):null,fail});
+   if(!Object.hasOwn(result,'csv'))return json(res,200,result);
+   res.setHeader('Content-Type','text/csv; charset=utf-8');
+   res.setHeader('Content-Disposition','attachment; filename="arrow-hr-workforce-analytics.csv"');
+   res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
+   res.writeHead(200);return res.end(result.csv);
   }
   if(path==='/api/attendance-register'||path==='/api/leave-register'){
    if(!u)fail('Sign in to continue.',401);

@@ -211,5 +211,9 @@ try{
  assert.equal((await action(admin,'benefits','enroll',{id:pendingBenefit.id})).status,409);
  assert.equal((await action(admin,'users','reactivate',{id:empAccount.id})).status,409);
  assert.equal((await jan('/api/logout',{})).status,200);assert.equal((await jan('/api/state')).status,401);
+ const agg=await admin('/api/workforce-analytics');
+ assert.equal(agg.status,200);assert.equal(agg.data.days.length,7);
+ assert.equal((await man('/api/workforce-analytics')).status,403);
+ assert.equal((await jan('/api/workforce-analytics')).status,401);
  console.log('Backend: auth, origin, tenant and role boundaries, leave approvals, device/geolocation punch, draft payroll, and logout all verified.');
 } finally {server.close();}
