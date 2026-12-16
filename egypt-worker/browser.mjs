@@ -139,6 +139,83 @@ try{
     await benefitsHR.ctx.close();
     await benefitsEmployee.ctx.close();
   }
+  const openOverview = async (index, username, locale) => {
+    const ctx = await protectedContext(index, locale);
+    const page = await ctx.newPage();
+    const opened = await page.goto(origin + (locale === 'ar' ? '/portal/ar/' : '/portal/'));
+    assert.equal(opened.status(), 200);
+    await page.locator('input[type=email]').fill(username + '@arrowhr.example');
+    await page.locator('input[type=password]').fill(f.login.password);
+    await page.locator('input[type=password]').press('Enter');
+    await page.locator('.dash-stats').waitFor();
+    return { ctx, page };
+  };
+  const dashboards = await Promise.all([
+    openOverview(0, 'demo', 'en'), openOverview(0, 'manager', 'en'),
+    openOverview(0, 'employee', 'ar'), openOverview(1, 'demo', 'en'),
+  ]);
+  try {
+    const [hr, manager, employee, other] = dashboards.map(x => x.page);
+    const arNumber = n => new Intl.NumberFormat('ar-EG').format(n);
+    const readCount = async (page, selector, label) => {
+      const value = await page.locator(selector).filter({hasText:label}).locator('b').innerText();
+      assert.match(value, /^[0-9٠-٩,٬]+$/);
+      return Number(value.replace(/[٠-٩]/g, x => String(x.charCodeAt(0) - 0x660)).replace(/[,٬]/g, ''));
+    };
+    const pendingLabel = page => page === employee ? 'إجازات قيد المراجعة' : 'Pending leave';
+    const approvedLabel = page => page === employee ? 'معتمدة' : 'Approved';
+    for (const page of [hr, manager, employee, other]) {
+      assert.equal(await page.locator('.dash-grid h2').count(), 4);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    for (const page of [manager, employee]) {
+      assert.equal(await page.locator('.dash-stats').getByText(/Payroll drafts|مسودات الرواتب/).count(), 0);
+    }
+    assert.equal(await hr.locator('.dash-stats').getByText('Payroll drafts', {exact:true}).count(), 1);
+    assert.equal(await employee.locator('html').getAttribute('dir'), 'rtl');
+    const baseline = new Map();
+    for (const page of [hr, manager, employee, other]) {
+      baseline.set(page, {
+        pending: await readCount(page, '.dash-stats .stat', pendingLabel(page)),
+        approved: await readCount(page, '.dash-legend li', approvedLabel(page)),
+      });
+    }
+    const action = async (page, action, data) => {
+      const result = await page.evaluate(async body => {
+        const response = await fetch('/api/action', {
+          method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+        });
+        return { status: response.status, payload: await response.json() };
+      }, {module:'leave',action,data});
+      assert.equal(result.status, 200, JSON.stringify(result.payload));
+      return result.payload;
+    };
+    const title = 'Fictional dashboard leave';
+    const requested = await action(employee,'request',{
+      title, type:'Annual leave',start:'2040-01-02',end:'2040-01-02',
+    });
+    const leave = requested.records.leave.find(row => row.title === title);
+    const check = async (pendingDelta, approvedDelta) => {
+      for (const page of [hr, manager, employee, other]) {
+        await page.reload();
+        await page.locator('.dash-stats').waitFor();
+        const p = baseline.get(page).pending + (page === other ? 0 : pendingDelta);
+        const a = baseline.get(page).approved + (page === other ? 0 : approvedDelta);
+        assert.equal(await readCount(page, '.dash-stats .stat', pendingLabel(page)), p);
+        assert.equal(await readCount(page, '.dash-legend li', approvedLabel(page)), a);
+        if (page === employee) {
+          assert.equal(await page.locator('.dash-stats .stat').filter({hasText:pendingLabel(page)}).locator('b').innerText(), arNumber(p));
+        }
+        assert.equal(await page.locator('.dash-feed').getByText(title,{exact:true}).count(), page === other ? 0 : 1);
+      }
+    };
+    await check(1,0);
+    await action(manager,'approve',{id:leave.id});
+    await check(0,1);
+    console.log('Protected workerd/Chromium: scoped leave counters and charts update after approval, unrelated reviewer remains unchanged, and payroll KPI remains admin-only.');
+  } finally {
+    await Promise.all(dashboards.map(({ctx}) => ctx.close()));
+  }
 }finally{
   await browser.close();
   await f?.dispose();
