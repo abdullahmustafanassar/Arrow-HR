@@ -121,6 +121,7 @@ function draw(){
  if(module==='employees')employeeDirectoryUI.mount({uid:uid(),L,esc,api,schema,rowAction});
  if(module==='documents'&&state.documentPilot)documentUI.mount({L,esc,date,api,mimeMode:state.documentMimeFixture,hosted:state.documentHosted});
  if(reviewUI.has(module)&&reviewAllowed(module))reviewUI.mount(module,{L,esc,api,date,money});
+ if(module==='dashboard'&&admin())mountWorkforceAnalytics();
  if(registerUI.has(module))registerUI.mount(module,{uid:uid(),L,esc,api,schema,rowAction,admin:admin(),entityLabel:registerEntityLabel,saveCsv:csv,flash});
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
 }
@@ -199,6 +200,25 @@ function dashDonut(series){
  let offset=0;
  return '<div class="dash-breakdown"><div class="dash-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="dash-track" r="44" cx="60" cy="60"/>'+series.map(([,n,t])=>{const from=offset;offset+=n/total*100;return '<circle class="dash-stroke '+t+'" r="44" cx="60" cy="60" pathLength="100" transform="rotate(-90 60 60)" stroke-dasharray="'+(n/total*100)+' 100" stroke-dashoffset="'+(-from)+'"/>'}).join('')+'</svg><b>'+esc(dashNum(total))+'</b></div>'+dashList(series)+'</div>';
 }
+function mountWorkforceAnalytics(){
+ const form=$('#workforce-analytics'),output=$('#workforce-results'),status=$('#workforce-status'),download=$('#workforce-export');
+ if(!form)return;
+ const show=async()=>{
+  const q=new URLSearchParams(new FormData(form));
+  for(const [k,v] of q)if(!v)q.delete(k);
+  download.hidden=true;output.replaceChildren();status.textContent=L('Loading…','جارٍ التحميل…');
+  try{
+   const report=await api('workforce-analytics?'+q);
+   if(!form.isConnected)return;
+   form.elements.start.value=report.start;form.elements.end.value=report.end;
+   const headings=[L('Date','التاريخ'),L('Check-ins','الحضور'),L('Completed sessions','الجلسات المكتملة'),L('Worked minutes','دقائق العمل'),L('Approved leave starts','بداية الإجازات المعتمدة')];
+   output.innerHTML='<p>'+esc(L('Active employees now: ','الموظفون النشطون حاليًا: '))+esc(report.activeHeadcount)+'</p><div tabindex="0" style="overflow:auto"><table><thead><tr>'+headings.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+report.days.map(d=>'<tr>'+[d.date,d.checkIns,d.completed,d.workedMinutes,d.approvedLeaveStarts].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+   download.href='/api/workforce-analytics?'+new URLSearchParams({start:report.start,end:report.end,format:'csv'});download.hidden=false;
+   status.textContent='';
+  }catch(e){if(form.isConnected)status.textContent=L('Could not load the report. Choose a window of up to 31 days.','تعذّر تحميل التقرير. اختر فترة لا تزيد على ٣١ يومًا.');}
+ };
+ form.addEventListener('submit',e=>{e.preventDefault();show();});show();
+}
 function dashboard(){
  const employees=rows('employees'), leave=rows('leave'), attendance=rows('attendance'), payroll=rows('payroll'), trial=ws().trialEnds||ws().trialEndsAt;
  const actual=attendance.filter(r=>r.status==='checked-in'||r.status==='complete');
@@ -229,6 +249,7 @@ function dashboard(){
  card(L('Leave breakdown','حالات الإجازات'),dashDonut(leaveSeries),{sub:L('Requests grouped by status','الطلبات بحسب الحالة')})+
  card(L('Employees by department','الموظفون حسب القسم'),depts.length?'<div class="dash-depts">'+depts.map(([label,n])=>'<div><span>'+esc(label)+'</span><progress aria-label="'+esc(label)+'" value="'+n+'" max="'+employees.length+'"></progress><b>'+esc(dashNum(n))+'</b></div>').join('')+'</div>':dashEmpty(),{sub:L('Most represented departments in your view','الأقسام الأكثر ظهورًا في سجلاتك')})+
  card(L('Attendance record status','حالات سجلات الحضور'),dashDonut(punchSeries),{sub:L('Sessions and exceptions','الجلسات والاستثناءات')})+'</div>'+
+ (admin()?card(L('Workforce analytics','تحليلات القوى العاملة'),'<p>'+esc(L('Exact workspace totals. The date window uses recorded work dates and planned leave start dates, not absence or payroll totals.','إجماليات مساحة العمل. تستند الفترة إلى تواريخ العمل المسجلة وتواريخ بدء الإجازات المخططة، لا إلى الغياب أو الرواتب.'))+'</p><form id="workforce-analytics" class="form">'+field('start',L('Start date','تاريخ البداية'),{type:'date'})+field('end',L('End date','تاريخ النهاية'),{type:'date'})+'<button class="btn primary" type="submit">'+esc(L('Run report','عرض التقرير'))+'</button></form><p id="workforce-status" role="status"></p><a id="workforce-export" class="btn sm" hidden>'+esc(L('Download daily CSV','تنزيل ملف CSV اليومي'))+'</a><div id="workforce-results"></div>'):'')+
  card(L('Recent leave activity','نشاط الإجازات الأخير'),latest.length?feed:dashEmpty(),{right:aBtn(L('Open leave','عرض الإجازات'),'leave','sm')});
 }
 function attendance(){
