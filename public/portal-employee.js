@@ -57,8 +57,8 @@ const employeeUI=(()=>{
   const {L,esc,btn}=E,t=(en,ar)=>esc(L(en,ar));
   return '<div class="employee-panel" data-employee-panel>'+avatar(r,E,true)+'<form class="form" data-employee-form="photo" data-id="'+esc(r.id)+'"><p>'+t('Choose a JPG, JPEG or PNG photo up to 8 MB. It will be resized and its metadata will be removed before upload.','اختر صورة JPG أو JPEG أو PNG بحدّ أقصى ٨ ميغابايت. سيُغيّر حجمها وتُزال بياناتها الوصفية قبل رفعها.')+'</p><label class="field">'+t('Choose profile photo','اختر الصورة الشخصية')+'<input name="photo" type="file" accept="'+accept+'"></label>'+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+(r.data?.hasPhoto?'<button type="submit" value="remove" class="btn danger">'+t('Remove photo','إزالة الصورة')+'</button>':'')+'<button type="submit" value="upload" class="btn primary">'+t('Upload photo','رفع الصورة')+'</button></div></form></div>';
  }
- function cover(r,{L,esc,btn}){
-  return '<form class="form" data-employee-form="cover" data-id="'+esc(r.id)+'"><p>'+esc(L('Visible only to signed-in members of this workspace. Choose a JPG, JPEG or PNG up to 8 MB.','تظهر الصورة فقط لأعضاء مساحة العمل المسجّلين. اختر صورة JPG أو JPEG أو PNG حتى ٨ ميغابايت.'))+'</p><label class="field">'+esc(L('Choose event cover','اختر غلاف الفعالية'))+'<input name="photo" type="file" accept="'+accept+'"></label>'+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+(r.data?.hasCover?'<button type="submit" value="remove" class="btn danger">'+esc(L('Remove cover','إزالة الغلاف'))+'</button>':'')+'<button type="submit" value="upload" class="btn primary">'+esc(L('Upload cover','رفع الغلاف'))+'</button></div></form>';
+ function cover(r,{L,esc,btn,blog=false}){
+  return '<form class="form" data-employee-form="'+(blog?'blog-cover':'cover')+'" data-id="'+esc(r.id)+'"><p>'+esc(L('Visible only to signed-in members of this workspace. Choose a JPG, JPEG or PNG up to 8 MB.','تظهر الصورة فقط لأعضاء مساحة العمل المسجّلين. اختر صورة JPG أو JPEG أو PNG حتى ٨ ميغابايت.'))+'</p><label class="field">'+esc(blog?L('Choose article cover','اختر غلاف المقال'):L('Choose event cover','اختر غلاف الفعالية'))+'<input name="photo" type="file" accept="'+accept+'"></label>'+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+(r.data?.hasCover?'<button type="submit" value="remove" class="btn danger">'+esc(L('Remove cover','إزالة الغلاف'))+'</button>':'')+'<button type="submit" value="upload" class="btn primary">'+esc(L('Upload cover','رفع الغلاف'))+'</button></div></form>';
  }
  function password(r,{L,esc,btn,field}){
   return '<form class="form employee-panel" data-employee-panel data-employee-form="password" data-id="'+esc(r.id)+'"><p class="note">'+esc(L('Setting a new password signs this account out everywhere. Use a unique password and share it only through your approved secure channel.','تعيين كلمة مرور جديدة ينهي جلسات الحساب على جميع الأجهزة. استخدم كلمة مرور فريدة وشاركها فقط عبر القناة الآمنة المعتمدة.'))+'</p>'+field('password',L('New password','كلمة المرور الجديدة'),{type:'password',min:12,max:128,required:true,auto:'new-password'})+field('confirm',L('Confirm new password','تأكيد كلمة المرور الجديدة'),{type:'password',min:12,max:128,required:true,auto:'new-password'})+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+'<button class="btn primary" type="submit">'+esc(L('Set new password','تعيين كلمة مرور جديدة'))+'</button></div></form>';
@@ -105,10 +105,10 @@ const employeeUI=(()=>{
     if(raw.password!==raw.confirm){err.textContent=L('The passwords don’t match.','كلمتا المرور غير متطابقتين.');f.elements.confirm.focus();return}
     await api('action',{module:'employees',action:'set-password',data:{id,password:raw.password}});
     f.reset();
-   }else if(action==='photo'||action==='cover'){
-    const cover=action==='cover',endpoint=cover?'event-cover':'employee-photo';
+   }else if(action==='photo'||action==='cover'||action==='blog-cover'){
+    const blog=action==='blog-cover',cover=blog||action==='cover',endpoint=blog?'blog-cover':cover?'event-cover':'employee-photo';
     if(submitter?.value==='remove'){
-     if(!confirm(cover?L('Remove this event cover?','هل تريد إزالة غلاف هذه الفعالية؟'):L('Remove this employee’s profile photo?','هل تريد إزالة الصورة الشخصية لهذا الموظف؟')))return;
+     if(!confirm(blog?L('Remove this article cover?','هل تريد إزالة غلاف هذا المقال؟'):cover?L('Remove this event cover?','هل تريد إزالة غلاف هذه الفعالية؟'):L('Remove this employee’s profile photo?','هل تريد إزالة الصورة الشخصية لهذا الموظف؟')))return;
      await api(endpoint,{id,remove:true});
     }else{
      let base64;try{base64=await raster(raw.photo,cover)}catch{err.textContent=L('Choose a valid JPG, JPEG or PNG photo under 8 MB and 25 megapixels.','اختر صورة JPG أو JPEG أو PNG صالحة تقل عن ٨ ميغابايت و٢٥ ميغابكسل.');return}
