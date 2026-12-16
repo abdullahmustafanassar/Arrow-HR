@@ -1,4 +1,5 @@
 import {Buffer} from 'node:buffer';
+import {classifyEmployeeDocument} from './employee-document-mime.mjs';
 
 export const photoLimit=153600, photoRequestLimit=207000;
 export const profileFields=Object.freeze(['nameEn','nameAr','mobile','facebook','instagram','twitter','linkedin','bio']);
@@ -72,27 +73,6 @@ function jpeg(b){
  }
  return false;
 }
-function webp(b){
- if(b.length<24||b.toString('ascii',0,4)!=='RIFF'||b.toString('ascii',8,12)!=='WEBP'||b.readUInt32LE(4)!==b.length-8)return false;
- let p=12,frame=false;
- while(p+8<=b.length){
-  const c=b.toString('ascii',p,p+4),n=b.readUInt32LE(p+4),payload=p+8,end=payload+n+(n&1);
-  if(end>b.length)return false;
-  if(c==='VP8X'){
-   if(p!==12||n!==10||b[payload]&~0x10||!pixels(1+b.readUIntLE(payload+4,3),1+b.readUIntLE(payload+7,3)))return false;
-  }else if(c==='ALPH'){
-   if(frame||n<1)return false;
-  }else if(c==='VP8 '){
-   if(frame||n<10||b[payload]&1||!b.subarray(payload+3,payload+6).equals(Buffer.from([157,1,42]))||!pixels(b.readUInt16LE(payload+6)&16383,b.readUInt16LE(payload+8)&16383))return false;frame=true;
-  }else if(c==='VP8L'){
-   if(frame||n<5||b[payload]!==47)return false;
-   const flags=b.readUInt32LE(payload+1);
-   if((flags>>>29)!==0||!pixels(1+(flags&16383),1+((flags>>>14)&16383)))return false;frame=true;
-  }else return false;
-  p=end;
- }
- return p===b.length&&frame;
-}
 // Chrome commonly includes an ICC colour profile. Drop it rather than storing
 // any image metadata. The baseline JPEG validator rejects everything else.
 function withoutJpegICC(b){
@@ -107,22 +87,8 @@ function withoutJpegICC(b){
  }
  return b;
 }
-function withoutWebpICC(b){
- if(b.length<24||b.toString('ascii',0,4)!=='RIFF'||b.toString('ascii',8,12)!=='WEBP'||b.readUInt32LE(4)!==b.length-8)return b;
- let p=12,removed=false;
- const header=Buffer.from(b.subarray(0,12)),segments=[header];
- while(p+8<=b.length){
-  const kind=b.toString('ascii',p,p+4),n=b.readUInt32LE(p+4),end=p+8+n+(n&1);
-  if(end>b.length)return b;
-  if(kind==='ICCP'){removed=true;}
-  else if(kind==='VP8X'&&n===10&&p===12){const x=Buffer.from(b.subarray(p,end));x[8]&=~0x20;segments.push(x);}
-  else segments.push(b.subarray(p,end));
-  p=end;
- }
- if(!removed||p!==b.length)return b;
- const out=Buffer.concat(segments);out.writeUInt32LE(out.length-8,4);return out;
-}
-const verify={'image/jpeg':jpeg,'image/png':png,'image/webp':webp};
+const verify={'image/jpeg':jpeg,'image/png':png};
+const photoExtensions={'image/jpeg':'jpg','image/png':'png'};
 
 export function makeEmployeeProfiles({all,one,run,fail,now}){
  function metadata(u,employeeIds=null){
@@ -162,11 +128,12 @@ export function makeEmployeeProfiles({all,one,run,fail,now}){
    run('DELETE FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
    delete p.hasPhoto;delete p.photoUpdatedAt;
   }else{
-   if(!Object.hasOwn(verify,d.mime)||typeof d.base64!=='string'||!d.base64||d.base64.length>photoLimit/3*4||d.base64.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.base64))fail('Resize the photo and upload a normalized JPEG, PNG or WebP image.',422);
+   if(!Object.hasOwn(verify,d.mime)||typeof d.base64!=='string'||!d.base64||d.base64.length>photoLimit/3*4||d.base64.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.base64))fail('Resize the photo and upload a normalized JPG, JPEG or PNG image.',422);
    const raw=Buffer.from(d.base64,'base64');
-   const b=d.mime==='image/jpeg'?withoutJpegICC(raw):d.mime==='image/webp'?withoutWebpICC(raw):raw;
-   if(!b.length||b.length>photoLimit||raw.toString('base64')!==d.base64||!verify[d.mime](b))fail('Use a normalized JPEG, PNG or WebP photo up to 1024 × 1024 pixels.',422);
-   run('INSERT INTO employee_photos(tenant,employee_id,mime,base64) VALUES(?,?,?,?) ON CONFLICT(tenant,employee_id) DO UPDATE SET mime=excluded.mime,base64=excluded.base64',u.tenant,r.id,d.mime,b.toString('base64'));
+   const b=d.mime==='image/jpeg'?withoutJpegICC(raw):raw;
+   const actual=classifyEmployeeDocument(b,'photo.'+photoExtensions[d.mime],d.mime);
+   if(!b.length||b.length>photoLimit||raw.toString('base64')!==d.base64||!actual||!verify[actual.mime](b))fail('Use a normalized JPG, JPEG or PNG photo up to 1024 × 1024 pixels.',422);
+   run('INSERT INTO employee_photos(tenant,employee_id,mime,base64) VALUES(?,?,?,?) ON CONFLICT(tenant,employee_id) DO UPDATE SET mime=excluded.mime,base64=excluded.base64',u.tenant,r.id,actual.mime,b.toString('base64'));
    p.hasPhoto=true;p.photoUpdatedAt=now();
   }
   return p;
