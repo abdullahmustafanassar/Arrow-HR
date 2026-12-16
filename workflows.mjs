@@ -44,17 +44,29 @@ export function buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
    return transition(u,m,a,d,{'approve-expense':rule(['submitted'],'approved',reviewer),'reject-expense':rule(['submitted'],'declined',reviewer),'withdraw-expense':rule(['submitted'],'withdrawn',owner)});
   }
   if(m==='benefits'){
+   const isActive=(tenant,user)=>!!one("SELECT r.id FROM users e JOIN records r ON r.tenant=e.tenant AND r.module='employees' AND r.id=e.employee_id AND r.status='active' WHERE e.tenant=? AND e.id=? AND NOT EXISTS (SELECT 1 FROM account_disables b WHERE b.tenant=e.tenant AND b.user_id=e.id)",tenant,user);
    if(a==='open-plan'){
     access(u,'admin');const start=dt(d.start),end=dt(d.end);if(start>end)fail('Enrollment closing date must follow opening date.');
-    return own(required(d.title,100),'open',{kind:'plan',start,end,description:required(d.description,450)});
+    const effectiveOn=d.effectiveOn==null||d.effectiveOn===''?start:dt(d.effectiveOn);
+    if(effectiveOn<start)fail('The effective date cannot precede enrollment opening.');
+    return own(required(d.title,100),'open',{kind:'plan',start,end,effectiveOn,eligibility:'active-employee',description:required(d.description,450)});
    }
    if(a==='request-benefit'){
     const plan=find(u,m,d.planId),p=JSON.parse(plan.data),day=localDay(settings.timezone);
     if(plan.status!=='open'||p.kind!=='plan'||day<p.start||day>p.end)fail('This plan is not accepting enrollments.',409);
+    if(p.eligibility==='active-employee'&&!isActive(u.tenant,u.id))fail('Only active employees are eligible for this plan.',403);
     if(one("SELECT id FROM records WHERE tenant=? AND module=? AND owner=? AND status IN ('requested','enrolled') AND json_extract(data,'$.planId')=? LIMIT 1",u.tenant,m,u.id,plan.id))fail('You already requested this benefit.',409);
-    return own(plan.title,'requested',{kind:'enrollment',planId:plan.id,participant:u.name});
+    return own(plan.title,'requested',{kind:'enrollment',planId:plan.id,participant:u.name,effectiveOn:p.effectiveOn??p.start,eligibility:p.eligibility??'legacy',requestedOn:day});
    }
-   return transition(u,m,a,d,{'close-plan':rule(['open'],'closed'),'enroll':rule(['requested'],'enrolled',(actor,r)=>admin(actor)&&!owner(actor,r)),'decline-benefit':rule(['requested'],'declined',(actor,r)=>admin(actor)&&!owner(actor,r)),'withdraw-benefit':rule(['requested'],'withdrawn',owner)});
+   if(a==='enroll'){
+    const r=find(u,m,d.id);
+    if(!mayReadWorkforce(u,r,teamUser))notFound();
+    if(!admin(u)||owner(u,r)||r.status!=='requested')fail('This transition is not permitted.',409);
+    const data=JSON.parse(r.data);
+    if(data.eligibility==='active-employee'&&!isActive(u.tenant,r.owner))fail('The employee is no longer eligible for this plan.',409);
+    return change(u,r,'enrolled',{...data,enrolledOn:localDay(settings.timezone)});
+   }
+   return transition(u,m,a,d,{'close-plan':rule(['open'],'closed'),'decline-benefit':rule(['requested'],'declined',(actor,r)=>admin(actor)&&!owner(actor,r)),'withdraw-benefit':rule(['requested'],'withdrawn',owner)});
   }
   if(m==='relations'){
    if(a==='open-case'){
