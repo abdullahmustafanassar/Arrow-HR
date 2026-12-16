@@ -27,6 +27,20 @@ export function buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
     if(one("SELECT id FROM records WHERE tenant=? AND module=? AND json_extract(data,'$.requisitionId')=? AND json_extract(data,'$.email')=? LIMIT 1",u.tenant,m,role.id,email))fail('This candidate is already in this requisition.',409);
     return own(title,'applied',{kind:'candidate',requisitionId:role.id,requisitionTitle:role.title,email});
    }
+   if(a==='submit-scorecard'){
+    const candidate=find(u,m,d.id),data=JSON.parse(candidate.data);
+    if(data.kind!=='candidate'||candidate.status!=='interviewing')fail('Scorecards are only accepted while the candidate is interviewing.',409);
+    const cards=data.scorecards??[];
+    if(cards.some(card=>card.reviewer===u.id))fail('You already submitted a scorecard for this interview.',409);
+    if(cards.length>=3)fail('This interview has reached its three-scorecard limit.',409);
+    const rating=v=>{
+     if(!/^[1-5]$/.test(String(v??'')))fail('Choose a whole-number rating from 1 to 5.');
+     return Number(v);
+    };
+    const card={reviewer:u.id,competency:rating(d.competency),communication:rating(d.communication),
+     workSample:rating(d.workSample),notes:optional(d.description,450),submittedOn:localDay(settings.timezone)};
+    return change(u,candidate,candidate.status,{...data,scorecards:[...cards,card]});
+   }
    return transition(u,m,a,d,{'close-role':rule(['open'],'closed'),'screen':rule(['applied'],'screening'),'interview':rule(['screening'],'interviewing'),'offer':rule(['interviewing'],'offered'),'hire':rule(['offered'],'hired'),'decline':rule(['applied','screening','interviewing','offered'],'declined')});
   }
   if(m==='expenses'){

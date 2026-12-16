@@ -46,6 +46,13 @@ const workforceUI=(()=>{
   const forms=c.forms.filter(([a])=>!['open-plan','open-poll'].includes(a)||isAdmin).filter(([a])=>!['assign-review','assign-goal'].includes(a)||elevated()).filter(([a])=>a!=='add-candidate'||rs.some(r=>r.status==='open'&&r.data.kind==='requisition')).map(([action,en,ar,...specs])=>card(L(en,ar),'<form class="form" data-workforce-module="'+m+'" data-workforce-action="'+action+'">'+specs.map(fields).join('')+'<p class="msg-error" role="alert"></p><button class="btn primary" type="submit">'+esc(L(en,ar))+'</button></form>')).join('');
   const recordForm=(r,a,k,field,label)=>'<form class="form" data-workforce-module="'+m+'" data-workforce-action="'+a+'"><input type="hidden" name="'+k+'" value="'+esc(r.id)+'">'+field+'<p class="msg-error" role="alert"></p><button class="btn primary" type="submit">'+esc(label)+'</button></form>';
   const inline=r=>{
+   if(m==='recruiting'&&r.data.kind==='candidate'){
+    const metrics=[['competency','Role competency','كفاءة الدور'],['communication','Communication','التواصل'],['workSample','Work sample','عينة العمل']];
+    const cards=r.data.scorecards??[];
+    const completed=cards.map((c,i)=>'<div><strong>'+esc(L('Scorecard','بطاقة تقييم'))+' '+(i+1)+'</strong> · '+esc(c.submittedOn)+'<p>'+metrics.map(([k,en,ar])=>esc(L(en,ar))+': '+esc(String(c[k]))+'/5').join(' · ')+'</p>'+(c.notes?'<p>'+esc(c.notes)+'</p>':'')+'</div>').join('');
+    const fields=metrics.map(([k,en,ar])=>'<label>'+esc(L(en,ar))+'<select name="'+k+'" required><option value="">'+esc(L('Choose 1–5','اختر ١–٥'))+'</option>'+[1,2,3,4,5].map(n=>'<option value="'+n+'">'+n+'</option>').join('')+'</select></label>').join('');
+    return completed+(isAdmin&&r.status==='interviewing'&&cards.length<3?recordForm(r,'submit-scorecard','id',fields+'<label>'+esc(L('Interview notes (optional)','ملاحظات المقابلة (اختياري)'))+'<textarea name="description" maxlength="450"></textarea></label>',L('Submit interview scorecard','إرسال تقييم المقابلة')):'');
+   }
    if(m==='performance'){
     if(r.data.kind==='goal'){
      const progress='<p>'+esc(L('Progress','التقدم'))+': '+esc(String(r.data.progress))+'%'+(r.data.progressNote?' · '+esc(r.data.progressNote):'')+'</p>';

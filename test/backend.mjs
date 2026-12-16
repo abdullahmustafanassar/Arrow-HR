@@ -105,7 +105,21 @@ try{
  assert.equal((await action(emp,'recruiting','add-candidate',{requisitionId:role.id,title:'Fictional employee',email:'fictional@example.test'})).status,403);
  const candidate=(await action(admin,'recruiting','add-candidate',{requisitionId:role.id,title:'Fictional candidate',email:'fictional@example.test'})).data.records.recruiting.find(r=>r.status==='applied');
  assert.equal((await action(admin,'recruiting','hire',{id:candidate.id})).status,409);
- for(const step of ['screen','interview','offer','hire']) assert.equal((await action(admin,'recruiting',step,{id:candidate.id})).status,200);
+ const score={id:candidate.id,competency:'4',communication:'3',workSample:'5',description:'Fictional interview notes'};
+ assert.equal((await action(admin,'recruiting','submit-scorecard',score)).status,409);
+ for(const step of ['screen','interview'])assert.equal((await action(admin,'recruiting',step,{id:candidate.id})).status,200);
+ for(const u of [emp,man])assert.equal((await action(u,'recruiting','submit-scorecard',score)).status,403);
+ assert.equal((await action(jan,'recruiting','submit-scorecard',score)).status,404);
+ assert.equal((await action(admin,'recruiting','submit-scorecard',{...score,workSample:'6'})).status,400);
+ const scored=(await action(admin,'recruiting','submit-scorecard',score)).data.records.recruiting.find(r=>r.id===candidate.id);
+ assert.equal(scored.status,'interviewing');assert.equal(scored.data.scorecards[0].competency,4);
+ assert.equal(scored.data.scorecards[0].notes,score.description);
+ assert.equal((await action(admin,'recruiting','submit-scorecard',score)).status,409);
+ for(const step of ['offer','hire'])assert.equal((await action(admin,'recruiting',step,{id:candidate.id})).status,200);
+ assert.equal((await action(admin,'recruiting','submit-scorecard',score)).status,409);
+ const hired=(await admin('/api/state')).data.records.recruiting.find(r=>r.id===candidate.id);
+ assert.equal(hired.status,'hired');assert.equal(hired.data.scorecards.length,1);
+
  assert.equal((await action(jan,'recruiting','close-role',{id:role.id})).status,404);
  const claim=(await action(emp,'expenses','submit-expense',{title:'Example train ticket',currency:'EGP',amount:'75.10',date:'2030-01-02'})).data.records.expenses[0];
  assert.equal(claim.data.amountMinor,7510);
