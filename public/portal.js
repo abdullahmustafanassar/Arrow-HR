@@ -159,6 +159,7 @@ const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
  if(editable.includes(m)&&admin())b+=btn(L('Edit','تعديل'),'edit@'+m,{id:r.id,cls:'sm'});
  if(m==='events'&&admin())b+=btn(L('Manage cover','إدارة الغلاف'),'event-cover@events',{id:r.id,cls:'sm'});
+ if(m==='employees'&&admin()&&r.data?.hasAccount&&r.status!=='archived')b+=btn(L('Offboard access','إلغاء الوصول عند انتهاء الخدمة'),'offboard-access@employees',{id:r.id,cls:'sm danger'});
  if(m==='employees'&&admin()&&!r.data?.hasAccount)b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
  if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested')b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
  if(m==='leave'&&elevated()&&!r.own&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
@@ -479,6 +480,10 @@ async function command(el){
  if(c==='event-cover'&&m==='events'&&record&&admin())return dialog(L('Manage event cover','إدارة غلاف الفعالية'),employeeUI.cover(record,{L,esc,btn}));
  if(c==='employee-photo'&&record&&admin())return dialog(L('Manage profile photo','إدارة الصورة الشخصية'),employeeUI.photo(record,{L,esc,btn,initials,arabic}));
  if(c==='employee-security'&&record&&admin())return dialog(L('Set a new password','تعيين كلمة مرور جديدة'),employeeUI.password(record,{L,esc,btn,field}));
+ if(c==='offboard-access'&&m==='employees'&&admin()&&record){
+  if(!window.confirm(L('Revoke this employee’s login, sessions and browser approvals now? This does not terminate employment or change payroll.','هل تريد إلغاء دخول الموظف وجلساته وموافقات المتصفح الآن؟ لن يؤدي ذلك إلى إنهاء الخدمة أو تغيير الرواتب.')))return;
+  await doAction('employees','offboard-access',{id,confirm:true});return;
+ }
  if(c==='create'){editDialog(m);return}
  if(c==='view'&&record){viewDialog(m,record);return}
  if(c==='edit'&&record){editDialog(m,record);return}
