@@ -7,7 +7,7 @@ import {entityAccessSchema,makeLegalEntityAccess} from './legal-entity-access.mj
 import {employeeDirectorySchema,makeEmployeeDirectory} from './employee-directory.mjs';
 import {entitySchema,makeLegalEntities} from './legal-entities.mjs';
 import {workflowSchema,makeEnterpriseWorkflows} from './enterprise-workflows.mjs';
-import {makeEmployeeProfiles,profileFields,profileValue,photoRequestLimit} from './employee-profile.mjs';
+import {normalizePhoto,makeEmployeeProfiles,profileFields,profileValue,photoRequestLimit} from './employee-profile.mjs';
 import {buildOrganisation} from './organisation.mjs';
 import {listedPacks,lookupPack,manualPack,displayPolicy} from './country-policy.mjs';
 import {buildAccounts} from './accounts.mjs';
@@ -29,6 +29,7 @@ CREATE INDEX IF NOT EXISTS policy_revisions_scope ON policy_revisions(tenant,eff
 CREATE TABLE IF NOT EXISTS org_departments(tenant TEXT NOT NULL REFERENCES workspaces(id),id TEXT NOT NULL,name TEXT NOT NULL,name_key TEXT NOT NULL,code TEXT NOT NULL,code_key TEXT NOT NULL,parent_id TEXT,lead_employee_id TEXT,updated_at TEXT NOT NULL,archived_at TEXT,PRIMARY KEY(tenant,id));
 CREATE INDEX IF NOT EXISTS org_departments_scope ON org_departments(tenant,archived_at,name_key);
 CREATE TABLE IF NOT EXISTS employee_photos(tenant TEXT NOT NULL REFERENCES workspaces(id),employee_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,employee_id));
+CREATE TABLE IF NOT EXISTS event_covers(tenant TEXT NOT NULL REFERENCES workspaces(id),event_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,event_id));
 ${workflowSchema}
 ${entitySchema}
 ${entityAccessSchema}
@@ -297,6 +298,7 @@ function edit(u,m,a,d,passwordDigest){
   if(m==='employees'&&one('SELECT id FROM org_departments WHERE tenant=? AND lead_employee_id=? AND archived_at IS NULL',u.tenant,r.id))fail('Replace this employee as department lead before archiving.',409);
   if(m==='employees'&&one("SELECT 1 FROM records e JOIN users u ON u.tenant=e.tenant AND u.id=json_extract(e.data,'$.managerId') WHERE e.tenant=? AND e.module='employees' AND e.status!='archived' AND u.employee_id=? LIMIT 1",u.tenant,r.id))fail('Reassign this employee’s direct reports before archiving.',409);
   if(m==='employees'&&one('SELECT u.id FROM users u WHERE u.tenant=? AND u.employee_id=? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
+  if(m==='events')run('DELETE FROM event_covers WHERE tenant=? AND event_id=?',u.tenant,r.id);
   if(m==='employees')run('DELETE FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
   return change(u,r,'archived');
  }
@@ -434,11 +436,12 @@ async function api(req,res,path){
   return documentPilot.handle({req,res,u,w,path,query:new URL(req.url,expectedOrigin(req)).searchParams,session:()=>getSession(req),expectedOrigin:expectedOrigin(req),rate});
  }
  if(req.method==='GET'){
-  if(path==='/api/employee-photo'){
+  if(path==='/api/event-cover'||path==='/api/employee-photo'){
    if(!u)fail('Sign in to continue.',401);
-   const x=new URL(req.url,expectedOrigin(req)).searchParams.get('id'),r=find(u,'employees',x);
-   if(r.id!==u.employee_id&&!team(u,r.id))fail('Photo not found.',404);
-   const image=one('SELECT mime,base64 FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
+   const event=path==='/api/event-cover';
+   const x=new URL(req.url,expectedOrigin(req)).searchParams.get('id'),r=find(u,event?'events':'employees',x);
+   if(!event&&r.id!==u.employee_id&&!team(u,r.id))fail('Photo not found.',404);
+   const image=one(event?'SELECT mime,base64 FROM event_covers WHERE tenant=? AND event_id=?':'SELECT mime,base64 FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
    if(!image)fail('Photo not found.',404);
    res.setHeader('Content-Type',image.mime);res.setHeader('Cache-Control','private, no-store');
    res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('X-Content-Type-Options','nosniff');
@@ -474,6 +477,30 @@ async function api(req,res,path){
  }
  if(req.method!=='POST')fail('Method not allowed.',405);
  if(req.headers.origin!==expectedOrigin(req))fail('Only same-origin requests are accepted.',403);
+ if(path==='/api/event-cover'){
+  if(!u)fail('Sign in to continue.',401);
+  access(u,'admin');
+  const d=await body(req,photoRequestLimit),[current,workspace]=getSession(req);
+  if(!current||current.id!==u.id||current.tenant!==u.tenant)fail('Sign in to continue.',401);
+  access(current,'admin');
+  if(Date.parse(workspace.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
+  rate(req,'event-cover',60);
+  tx(()=>{
+   const r=find(current,'events',d.id),p=JSON.parse(r.data);
+   if(d.remove===true){
+    run('DELETE FROM event_covers WHERE tenant=? AND event_id=?',current.tenant,r.id);
+    delete p.hasCover;delete p.coverUpdatedAt;
+   }else{
+    if(!one('SELECT 1 FROM event_covers WHERE tenant=? AND event_id=?',current.tenant,r.id)&&one('SELECT count(*) AS n FROM event_covers WHERE tenant=?',current.tenant).n>=25)fail('Workspace has reached its 25 event cover limit. Remove an existing cover first.',409);
+    const {mime,base64}=normalizePhoto(d,fail);
+    run('INSERT INTO event_covers VALUES(?,?,?,?) ON CONFLICT(tenant,event_id) DO UPDATE SET mime=excluded.mime,base64=excluded.base64',current.tenant,r.id,mime,base64);
+    p.hasCover=true;p.coverUpdatedAt=now();
+   }
+   change(current,r,r.status,p);
+   run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',current.tenant,id(),current.id,'events',d.remove===true?'remove-cover':'upload-cover',r.id,now());
+  });
+  return json(res,200,{ok:true});
+ }
  if(path==='/api/employee-photo'){
   if(!u)fail('Sign in to continue.',401);
   access(u,'admin');

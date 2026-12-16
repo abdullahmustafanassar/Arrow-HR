@@ -90,6 +90,15 @@ function withoutJpegICC(b){
 const verify={'image/jpeg':jpeg,'image/png':png};
 const photoExtensions={'image/jpeg':'jpg','image/png':'png'};
 
+export function normalizePhoto(d,fail){
+   if(!Object.hasOwn(verify,d.mime)||typeof d.base64!=='string'||!d.base64||d.base64.length>photoLimit/3*4||d.base64.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.base64))fail('Resize the photo and upload a normalized JPG, JPEG or PNG image.',422);
+   const raw=Buffer.from(d.base64,'base64');
+   const b=d.mime==='image/jpeg'?withoutJpegICC(raw):raw;
+   const actual=classifyEmployeeDocument(b,'photo.'+photoExtensions[d.mime],d.mime);
+   if(!b.length||b.length>photoLimit||raw.toString('base64')!==d.base64||!actual||!verify[actual.mime](b))fail('Use a normalized JPG, JPEG or PNG photo up to 1024 × 1024 pixels.',422);
+ return {mime:actual.mime,base64:b.toString('base64')};
+}
+
 export function makeEmployeeProfiles({all,one,run,fail,now}){
  function metadata(u,employeeIds=null){
   if(employeeIds&&!employeeIds.length)return new Map();
@@ -128,12 +137,8 @@ export function makeEmployeeProfiles({all,one,run,fail,now}){
    run('DELETE FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
    delete p.hasPhoto;delete p.photoUpdatedAt;
   }else{
-   if(!Object.hasOwn(verify,d.mime)||typeof d.base64!=='string'||!d.base64||d.base64.length>photoLimit/3*4||d.base64.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.base64))fail('Resize the photo and upload a normalized JPG, JPEG or PNG image.',422);
-   const raw=Buffer.from(d.base64,'base64');
-   const b=d.mime==='image/jpeg'?withoutJpegICC(raw):raw;
-   const actual=classifyEmployeeDocument(b,'photo.'+photoExtensions[d.mime],d.mime);
-   if(!b.length||b.length>photoLimit||raw.toString('base64')!==d.base64||!actual||!verify[actual.mime](b))fail('Use a normalized JPG, JPEG or PNG photo up to 1024 × 1024 pixels.',422);
-   run('INSERT INTO employee_photos(tenant,employee_id,mime,base64) VALUES(?,?,?,?) ON CONFLICT(tenant,employee_id) DO UPDATE SET mime=excluded.mime,base64=excluded.base64',u.tenant,r.id,actual.mime,b.toString('base64'));
+   const {mime,base64}=normalizePhoto(d,fail);
+   run('INSERT INTO employee_photos(tenant,employee_id,mime,base64) VALUES(?,?,?,?) ON CONFLICT(tenant,employee_id) DO UPDATE SET mime=excluded.mime,base64=excluded.base64',u.tenant,r.id,mime,base64);
    p.hasPhoto=true;p.photoUpdatedAt=now();
   }
   return p;

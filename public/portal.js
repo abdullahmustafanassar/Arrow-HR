@@ -158,6 +158,7 @@ const searchable=(r)=>[r.title,r.status,...Object.values(r.data||{})].filter(x=>
 const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
  if(editable.includes(m)&&admin())b+=btn(L('Edit','تعديل'),'edit@'+m,{id:r.id,cls:'sm'});
+ if(m==='events'&&admin())b+=btn(L('Manage cover','إدارة الغلاف'),'event-cover@events',{id:r.id,cls:'sm'});
  if(m==='employees'&&admin()&&!r.data?.hasAccount)b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
  if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested')b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
  if(m==='leave'&&elevated()&&!r.own&&r.status==='pending')b+=btn(L('Approve','اعتماد'),'approve@leave',{id:r.id,cls:'sm'})+btn(L('Reject','رفض'),'reject@leave',{id:r.id,cls:'sm danger'});
@@ -347,7 +348,8 @@ function viewDialog(m,r){
  );
  if(registerUI.has(m)&&admin())ds.push([L('Legal entity','الكيان القانوني'),registerEntityLabel(r.entityAttribution)]);
  if(m==='salary'||m==='payroll')ds.push([L('Net estimate','صافي التقدير'),money(v(r,'net','total','netPay'),v(r,'currency'))]);
- dialog(display(r),detail([[L('Status','الحالة'),st[r.status]?L(st[r.status][0],st[r.status][1]):r.status],...ds,[L('Created','تاريخ الإنشاء'),date(r.createdAt)]]));
+ const cover=m==='events'&&r.data?.hasCover?'<img class="event-cover" src="/api/event-cover?id='+encodeURIComponent(r.id)+'&amp;v='+encodeURIComponent(r.data.coverUpdatedAt||'')+'" alt="">':'';
+ dialog(display(r),cover+detail([[L('Status','الحالة'),st[r.status]?L(st[r.status][0],st[r.status][1]):r.status],...ds,[L('Created','تاريخ الإنشاء'),date(r.createdAt)]]));
 }
 let routeRequest=0;
 async function setRoute(m,replace=false){
@@ -474,6 +476,7 @@ async function command(el){
  if(c==='page-prev'||c==='page-next'){page+=c==='page-prev'?-1:1;$('#results').innerHTML=tableBlock(module,{filter:true});$('#results .scroll')?.focus();return}
  if(c==='export'){csv(m);return}
  if(c==='check-in'||c==='check-out'){await punch(c);return}
+ if(c==='event-cover'&&m==='events'&&record&&admin())return dialog(L('Manage event cover','إدارة غلاف الفعالية'),employeeUI.cover(record,{L,esc,btn}));
  if(c==='employee-photo'&&record&&admin())return dialog(L('Manage profile photo','إدارة الصورة الشخصية'),employeeUI.photo(record,{L,esc,btn,initials,arabic}));
  if(c==='employee-security'&&record&&admin())return dialog(L('Set a new password','تعيين كلمة مرور جديدة'),employeeUI.password(record,{L,esc,btn,field}));
  if(c==='create'){editDialog(m);return}

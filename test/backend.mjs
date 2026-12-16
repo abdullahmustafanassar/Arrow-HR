@@ -11,7 +11,7 @@ const client=(origin=base)=>{
   if(d!==undefined)Object.assign(headers,{'Content-Type':'application/json',Origin:origin});
   const r=await fetch(base+path,{headers,method:d===undefined?'GET':'POST',body:d===undefined?undefined:JSON.stringify(d)});
   for(const x of r.headers.getSetCookie()){const [k,v]=x.split(';')[0].split('=');if(v)cookies[k]=v;else delete cookies[k];}
-  return {status:r.status,data:await r.json()};
+  return {status:r.status,headers:r.headers,data:r.headers.get('content-type')?.startsWith('image/')?Buffer.from(await r.arrayBuffer()):await r.json()};
  };
 };
 const admin=client(),emp=client(),man=client(),jan=client(),external=client('https://cross-origin.example');
@@ -59,6 +59,25 @@ try{
  assert.equal(trial.status,201);assert.equal(trial.data.records.employees.length,1);assert.equal(trial.data.records.payroll.length,0);
  assert.equal((await action(jan,'employees','update',{id:'E003',title:'Cross tenant attempt'})).status,404);
  assert.equal((await action(jan,'attendance','revoke-device',{id:device.id})).status,404);
+ const fixture='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cQ1QAAAAASUVORK5CYII=';
+ const coverEvent=(await action(admin,'events','create',{title:'Synthetic event cover test'})).data.records.events.find(x=>x.title==='Synthetic event cover test');
+ const coverURL='/api/event-cover?id='+coverEvent.id;
+ const coverBody={id:coverEvent.id,mime:'image/png',base64:fixture};
+ assert.equal((await client()(coverURL)).status,401);
+ assert.equal((await jan('/api/event-cover',coverBody)).status,404);
+ assert.equal((await emp('/api/event-cover',coverBody)).status,403);
+ assert.equal((await admin('/api/event-cover',{...coverBody,mime:'image/jpeg'})).status,422);
+ assert.equal((await admin('/api/event-cover',coverBody)).status,200);
+ assert.equal((await jan(coverURL)).status,404);
+ const cover=await emp(coverURL);
+ assert.equal(cover.status,200);assert.equal(cover.headers.get('content-type'),'image/png');
+ assert.equal(cover.headers.get('cache-control'),'private, no-store');
+ assert.equal(cover.data.toString('base64'),fixture);
+ assert.equal((await admin('/api/event-cover',{id:coverEvent.id,remove:true})).status,200);
+ assert.equal((await emp(coverURL)).status,404);
+ assert.equal((await admin('/api/event-cover',coverBody)).status,200);
+ assert.equal((await action(admin,'events','archive',{id:coverEvent.id})).status,200);
+ assert.equal((await emp(coverURL)).status,404);
  const role=(await action(admin,'recruiting','open-role',{title:'Example role',department:'Design'})).data.records.recruiting[0];
  assert.equal((await action(emp,'recruiting','add-candidate',{requisitionId:role.id,title:'Fictional employee',email:'fictional@example.test'})).status,403);
  const candidate=(await action(admin,'recruiting','add-candidate',{requisitionId:role.id,title:'Fictional candidate',email:'fictional@example.test'})).data.records.recruiting.find(r=>r.status==='applied');
