@@ -115,7 +115,7 @@ export default {
   if((path==='/api/employee-documents'||path.startsWith('/api/employee-documents/'))&&!fixtureHost(env,url.hostname)&&!hostedDocumentHost(env,url))return apiError(404,'Not found.');
   if(path.startsWith('/api/')){
    const len=Number(request.headers.get('Content-Length'));
-   if(len>(['/api/employee-photo','/api/event-cover'].includes(path)&&request.method==='POST'?photoRequestLimit:path==='/api/employee-documents'&&request.method==='POST'?(hostedDocumentHost(env,url)?hostedDocumentLimit:documentLimit):24000))return apiError(413,'Request is too large.');
+   if(len>(['/api/employee-photo','/api/event-cover','/api/blog-cover'].includes(path)&&request.method==='POST'?photoRequestLimit:path==='/api/employee-documents'&&request.method==='POST'?(hostedDocumentHost(env,url)?hostedDocumentLimit:documentLimit):24000))return apiError(413,'Request is too large.');
    return env.HR_PILOT.getByName(fixtureHost(env,url.hostname)?'isolated-document-fixtures-v1':'isolated-hosted-pilot-v1').fetch(request);
   }
   if(!['GET','HEAD'].includes(request.method))return apiError(405,'Method not allowed.');
