@@ -366,6 +366,8 @@ function action(req,res,u,w,m,a,d,passwordDigest){
   legalEntityAccess.retireForAccount(u,target);
   workspaceAccess.retire(u,target);
   run("UPDATE devices SET status='revoked',updated=? WHERE tenant=? AND owner=? AND status!='revoked'",now(),u.tenant,target);
+  // Account reviewers need the cutoff without seeing lifecycle notes or employee records.
+  run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,'users','offboard-access',target,now());
   x=add(u.tenant,'lifecycle',null,'Offboarding: access revoked','completed',{
    employee:employee.title,employeeId:employee.id,stage:'Offboarding',
    notes:'Login, sessions, scoped access and browser approvals were revoked. Review duties, devices and final settlement separately.'
