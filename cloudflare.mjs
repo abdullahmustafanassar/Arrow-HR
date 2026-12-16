@@ -48,6 +48,8 @@ export class HrPilotStore extends DurableObject {
   this.env=env;
   const fixture=env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET;
   this.core=createCore({db,transaction:f=>storage.transactionSync(f),hostedPilot:!fixture,DEMO:fixture,
+   learningPilot:!fixture&&env.HR_LEARNING_ENABLED==='1',
+   learningAllowed:req=>req.socket.encrypted&&req.headers.host==='hr.arrowsolutions-eg.com',
    documentsBucket:fixture?env.HR_DOCUMENTS_BUCKET:(env.HR_DOCUMENTS_LIVE==='1'?env.HR_DOCUMENTS_PRIVATE:null),
    documentsHosted:!fixture&&env.HR_DOCUMENTS_LIVE==='1'&&!!env.HR_DOCUMENTS_PRIVATE,
    documentsMimeFixture:!fixture&&env.HR_DOCUMENTS_LIVE==='1'&&!!env.HR_DOCUMENTS_PRIVATE,

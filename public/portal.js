@@ -246,6 +246,7 @@ function screen(){
  if(m==='users')return accountsUI.render({L,esc,heading,info,card,aBtn,admin,rows,date});
  if(Object.hasOwn(workforceUI.definitions,m))return workforceUI.render(m,{L,esc,rows,admin,elevated,heading,info,card,btn});
  if(m==='dashboard')return dashboard();
+ if(m==='academy'&&state.learning)return heading(m,admin()?btn(L('Add course','إضافة دورة'),'create@academy',{icon:'add',cls:'primary'}):'')+learningUI.render({L,esc,field,card,info,btn,data:state.learning,courses:rows('academy'),employees:rows('employees'),isAdmin:admin(),date})+recordCard(m,L('Course catalog','دليل الدورات'),{filter:true});
  if(m==='attendance')return attendance();
  if(m==='settings')return settingsPage();
  if(m==='documents')return documentUI.render({L,esc,heading,card,info,field,allowed:state.documentPilot,mimeMode:state.documentMimeFixture,hosted:state.documentHosted});
@@ -258,7 +259,7 @@ function screen(){
 }
 const shape={
  employees:[['title','Full name','الاسم الكامل',{required:true}],['email','Work email','البريد الوظيفي',{type:'email'}],['department','Department','القسم'],['position','Job title','المسمى الوظيفي'],['location','Site / city','الموقع / المدينة'],['startDate','Start date','تاريخ البدء',{type:'date'}]],
- academy:[['title','Course title','اسم الدورة',{required:true}],['category','Category','الفئة'],['duration','Duration','المدة']],
+ academy:[['title','Course title','اسم الدورة',{required:true}],['category','Category','الفئة'],['duration','Duration','المدة'],['notes','Course instructions (plain text)','تعليمات الدورة (نص)',{max:600}]],
  blog:[['title','Article title','عنوان المقال',{required:true}],['articleBody','Article text','نص المقال',{type:'textarea',max:6000}]],
  events:[['title','Event title','اسم الفعالية',{required:true}],['date','Event date','تاريخ الفعالية',{type:'date'}],['location','Location','الموقع']],
  lifecycle:[['title','Milestone','المرحلة',{required:true}],['employee','Employee','الموظف'],['stage','Stage','الفئة',{choices:[['Onboarding','Onboarding','التأهيل'],['Development','Development','التطوير'],['Offboarding','Offboarding','إنهاء الخدمة']]}],['dueDate','Due date','الموعد',{type:'date'}]],
@@ -487,6 +488,7 @@ async function command(el){
  if(c==='demo-login'){return login({email:'demo@arrowhr.example',password:'ArrowHR-Demo!2026'},'login')}
  if(c==='page-prev'||c==='page-next'){page+=c==='page-prev'?-1:1;$('#results').innerHTML=tableBlock(module,{filter:true});$('#results .scroll')?.focus();return}
  if(c==='export'){csv(m);return}
+ if((c==='learning-prev'||c==='learning-next')&&state.learning){const target=state.learning.page+(c==='learning-next'?1:-1);state.learning=await api('learning?page='+target);draw();return}
  if(c==='check-in'||c==='check-out'){await punch(c);return}
  if(c==='blog-cover'&&m==='blog'&&record&&admin())return dialog(L('Manage article cover','إدارة غلاف المقال'),employeeUI.cover(record,{L,esc,btn,blog:true}));
  if(c==='event-cover'&&m==='events'&&record&&admin())return dialog(L('Manage event cover','إدارة غلاف الفعالية'),employeeUI.cover(record,{L,esc,btn}));
