@@ -14,7 +14,7 @@ import {buildAccounts} from './accounts.mjs';
 import {workforceModules,mayReadWorkforce,buildWorkforce} from './workflows.mjs';
 import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
-export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword,switchFixture=false,documentsBucket,documentsQuarantine,documentsAllowed=()=>false}){
+export function createCore({db,transaction,DEMO=false,originOverride='',hostedPilot=false,inviteHashes=[],hashPassword,verifyPassword,switchFixture=false,documentsBucket,documentsQuarantine,documentsMimeFixture=false,documentsAllowed=()=>false}){
 db.exec(`
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT,settings TEXT,trial_ends TEXT,plan TEXT);
@@ -83,7 +83,7 @@ const legalEntities=makeLegalEntities({all,one,run,access,fail,txt,dt,id,now,sig
 const organisation=buildOrganisation({all,one,run,id,now,find,change,txt,fail,access});
 const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,now,id,sign,equal,add,find,teamUser});
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
-const directoryShell=(u,w,req)=>({directoryOnly:true,...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),documentPilot:!!req&&documentPilot.canUse(req,u,w),records:{}});
+const directoryShell=(u,w,req)=>({directoryOnly:true,...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),documentPilot:!!req&&documentPilot.canUse(req,u,w),documentMimeFixture:documentsMimeFixture,records:{}});
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
 const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map});
 function state(u,w,req){
@@ -111,7 +111,7 @@ function state(u,w,req){
  const workspace=org(w,u);
  const open=one("SELECT * FROM records WHERE tenant=? AND module='attendance' AND owner=? AND status='checked-in' ORDER BY created DESC LIMIT 1",u.tenant,u.id);
  const checkoutMode=open?(recordPolicy(open)||workspace.settings).attendanceMode:null;
- return {...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace,records,documentPilot:!!req&&documentPilot.canUse(req,u,w),settings:workspace.settings,checkoutMode,organisation:organisation.read(u),entityAccess:legalEntityAccess.capabilities(u,w),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
+ return {...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace,records,documentPilot:!!req&&documentPilot.canUse(req,u,w),documentMimeFixture:documentsMimeFixture,settings:workspace.settings,checkoutMode,organisation:organisation.read(u),entityAccess:legalEntityAccess.capabilities(u,w),...(u.role==='admin'?{countryPolicy:policyMeta(u.tenant,workspace.settings)}:{})};
 }
 function rate(req,kind,max){const k=hash(kind+':'+req.socket.remoteAddress),t=Date.now();const r=one('INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET hits=CASE WHEN until<=? THEN 1 ELSE hits+1 END,until=CASE WHEN until<=? THEN excluded.until ELSE until END RETURNING hits',k,1,t+900000,t,t);if(r.hits>max)fail('Too many attempts. Try again later.',429);}
 function jar(req){return Object.fromEntries(String(req.headers.cookie||'').split(';').map(x=>x.trim().split('=',2)).filter(x=>x.length===2));}
@@ -402,7 +402,7 @@ function expectedOrigin(req){
  if(!req.headers.host||!/^([\w.-]+|\[[\da-f:]+\])(?::\d+)?$/i.test(req.headers.host))fail('Invalid Host.',400);
  return (req.socket.encrypted?'https://':'http://')+req.headers.host;
 }
-const documentPilot=makeDocumentPilot({bucket:documentsBucket,quarantine:documentsQuarantine,all,one,run,tx,fail,now,id,json,allowed:documentsAllowed});
+const documentPilot=makeDocumentPilot({bucket:documentsBucket,quarantine:documentsQuarantine,all,one,run,tx,fail,now,id,json,allowed:documentsAllowed,mimeFixture:documentsMimeFixture});
 async function api(req,res,path){
  const [u,w]=getSession(req);
  if(path.startsWith('/api/workspace-preview/')){
@@ -444,7 +444,7 @@ async function api(req,res,path){
    res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('X-Content-Type-Options','nosniff');
    res.setHeader('X-Robots-Tag','noindex, nofollow');res.writeHead(200);return res.end(Buffer.from(image.base64,'base64'));
   }
-  if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot,documentPilot:documentPilot.canUse(req,u,w),...(u&&switcher?{workspaceSwitchPreview:true}:{}),...(u?{entityAccess:legalEntityAccess.capabilities(u,w)}:{})});
+  if(path==='/api/session')return json(res,200,{user:user(u),workspace:org(w,u),demo:localDemo(req),pilotInvite:hostedPilot,documentPilot:documentPilot.canUse(req,u,w),documentMimeFixture:documentsMimeFixture,...(u&&switcher?{workspaceSwitchPreview:true}:{}),...(u?{entityAccess:legalEntityAccess.capabilities(u,w)}:{})});
   if(path==='/api/legal-entities'||path==='/api/legal-entity-access'){
    if(!u)fail('Sign in to continue.',401);
    const search=new URL(req.url,expectedOrigin(req)).searchParams;

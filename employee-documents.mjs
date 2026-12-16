@@ -1,3 +1,4 @@
+import {classifyEmployeeDocument} from './employee-document-mime.mjs';
 import {Buffer} from 'node:buffer';
 import {sha256 as digest,makeQuarantine} from './document-quarantine.mjs';
 
@@ -28,6 +29,10 @@ CREATE TABLE IF NOT EXISTS employee_documents (
 CREATE TABLE IF NOT EXISTS employee_document_cleanup (
  tenant TEXT NOT NULL,id TEXT NOT NULL,owner TEXT NOT NULL,PRIMARY KEY(tenant,id)
 );
+CREATE TABLE IF NOT EXISTS employee_document_format (
+ tenant TEXT NOT NULL, id TEXT NOT NULL, mime TEXT NOT NULL, extension TEXT NOT NULL, digest TEXT NOT NULL,
+ PRIMARY KEY(tenant,id), FOREIGN KEY(tenant,id) REFERENCES employee_documents(tenant,id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS employee_document_cleanup_owner ON employee_document_cleanup(tenant,owner);
 CREATE INDEX IF NOT EXISTS employee_documents_list ON employee_documents(tenant,owner,created DESC,id DESC) WHERE state='ready';
 CREATE INDEX IF NOT EXISTS employee_documents_workspace ON employee_documents(tenant,created DESC,id DESC) WHERE state='ready';
@@ -36,17 +41,19 @@ export const memoryDocumentBucket=()=>{
  const data=new Map();
  return {async put(key,bytes){data.set(key,Buffer.from(bytes));},async get(key){const b=data.get(key);return b?{size:b.length,arrayBuffer:async()=>Uint8Array.from(b).buffer}:null;},async delete(key){data.delete(key);}};
 };
-export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,json,allowed}){
+export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,json,allowed,mimeFixture=false}){
+ if(mimeFixture&&quarantine)throw new Error('Choose a single local document mode.');
  const staged=quarantine?makeQuarantine({...quarantine,approved:bucket}):null;
  const totalCap=5*1024*1024,tenantCap=1024*1024, maxRecords=300, maxTenantRecords=75;
  const canUse=(req,u,w)=>!!bucket&&w?.plan==='demo'&&Boolean(u?.employee_id)&&allowed(req);
  const audit=(u,what,target)=>run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',u.tenant,id(),u.id,'employee-documents',what,target,now());
  // Keys never contain a filename, category, personal identifier or an untrusted pathname.
- const keyOf=r=>'doc-fixtures/'+r.tenant+'/'+r.id+'.pdf';
+ const keyOf=r=>mimeFixture?'doc-format-fixtures/'+r.tenant+'/'+r.id:'doc-fixtures/'+r.tenant+'/'+r.id+'.pdf';
  const info=({id,category,bytes,created})=>({id,category,bytes,created});
  const docId=query=>{const x=query.get('id');if(!x||!/^[a-f0-9-]{36}$/.test(x))fail('Document not found.',404);return x;};
- function attachment(res,b,name){
-  res.setHeader('Content-Type','application/pdf');
+ function attachment(res,b,name,mime='application/pdf'){
+  res.setHeader('Content-Type',mime);
+  res.setHeader('Cross-Origin-Resource-Policy','same-origin');
   res.setHeader('Content-Disposition','attachment; filename="'+name+'"');
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -67,7 +74,7 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
     const family=u.role==='admin'?all("SELECT * FROM employee_documents WHERE tenant=? AND state='ready' ORDER BY created DESC,id DESC LIMIT 75",u.tenant):
      all("SELECT * FROM employee_documents WHERE tenant=? AND owner=? AND state='ready' ORDER BY created DESC,id DESC LIMIT 75",u.tenant,u.id);
     const cleanup=all("SELECT id FROM employee_document_cleanup WHERE tenant=? AND owner=? LIMIT 75",u.tenant,u.id);
-    return json(res,200,{items:family.map(r=>({...info(r),canDelete:r.owner===u.id})),cleanup,mode:'fictional-only'});
+    return json(res,200,{items:family.map(r=>({...info(r),canDelete:r.owner===u.id})),cleanup,mode:mimeFixture?'format-fixtures':'fictional-only'});
    }
    if(path==='/api/employee-documents/fixture')return attachment(res,fixture,'arrow-hr-fictional-example.pdf');
    if(path==='/api/employee-documents/download'){
@@ -76,16 +83,20 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
     const row=one("SELECT * FROM employee_documents WHERE tenant=? AND id=? AND state='ready'",u.tenant,x);
     if(!row||(row.owner!==u.id&&u.role!=='admin'))fail('Document not found.',404);
     const f=await bucket.get(keyOf(row));
-    if(!f||f.size!==row.bytes||f.size!==fixture.length)fail('Document unavailable.',404);
+    const format=mimeFixture?one('SELECT mime,extension,digest FROM employee_document_format WHERE tenant=? AND id=?',row.tenant,row.id):
+      {mime:'application/pdf',extension:'pdf',digest:fixtureHash};
+    const accept={'pdf':'application/pdf','png':'image/png','jpg':'image/jpeg'};
+    if(!format||!Object.hasOwn(accept,format.extension)||accept[format.extension]!==format.mime||!f||f.size!==row.bytes||(!mimeFixture&&f.size!==fixture.length))fail('Document unavailable.',404);
     const out=Buffer.from(await f.arrayBuffer());
-    if(out.length!==row.bytes||digest(out)!==fixtureHash)fail('Document unavailable.',404);
+    if(out.length!==row.bytes||digest(out)!==format.digest)fail('Document unavailable.',404);
+    if(mimeFixture&&!classifyEmployeeDocument(out,'file.'+format.extension,format.mime))fail('Document unavailable.',404);
     const current=recheck();
     if(current.role!=='admin'&&row.owner!==current.id)fail('Document not found.',404);
     tx(()=>{
      if(!one("SELECT id FROM employee_documents WHERE tenant=? AND id=? AND state='ready'",current.tenant,row.id))fail('Document not found.',404);
      audit(current,'download',row.id);
     });
-    return attachment(res,out,'arrow-hr-fictional-'+row.id+'.pdf');
+    return attachment(res,out,'arrow-hr-fictional-'+row.id+'.'+format.extension,format.mime);
    }
    fail('Not found.',404);
   }
@@ -118,7 +129,7 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
   }
   if(path!=='/api/employee-documents')fail('Method not allowed.',405);
   rate(req,'document-upload',30);
-  if(req.headers['content-type']!=='application/pdf')fail('Use the supplied fictional PDF.',415);
+  if(!mimeFixture&&req.headers['content-type']!=='application/pdf')fail('Use the supplied fictional PDF.',415);
   const category=query.get('category');
   if(!types.includes(category))fail('Choose a document category.');
   let length=0;const parts=[];
@@ -128,16 +139,20 @@ export function makeDocumentPilot({bucket,quarantine,all,one,run,tx,fail,now,id,
    parts.push(chunk);
   }
   const bytes=Buffer.concat(parts);
-  if(bytes.length!==fixture.length||digest(bytes)!==fixtureHash)fail('This pilot accepts only the supplied fictional PDF.',422);
+  const digestHex=digest(bytes);
+  const format=mimeFixture?classifyEmployeeDocument(bytes,query.get('filename'),req.headers['content-type']):
+    bytes.length===fixture.length&&digestHex===fixtureHash?{mime:'application/pdf',extension:'pdf'}:null;
+  if(!format)fail(mimeFixture?'Choose a PDF, PNG, JPG or JPEG that matches its file type.':'This pilot accepts only the supplied fictional PDF.',mimeFixture?415:422);
   const current=recheck(), r={tenant:current.tenant,id:id(),owner:current.id,category,bytes:length,created:now()};
   tx(()=>{
    const totals=one('SELECT count(*) AS n,coalesce(sum(bytes),0) AS used FROM employee_documents');
    const org=one('SELECT count(*) AS n,coalesce(sum(bytes),0) AS used FROM employee_documents WHERE tenant=?',current.tenant);
    if(totals.n>=maxRecords||totals.used+length>totalCap||org.n>=maxTenantRecords||org.used+length>tenantCap)fail('Pilot storage limit reached.',409);
    run("INSERT INTO employee_documents VALUES(?,?,?,?,?,'reserved',?)",r.tenant,r.id,r.owner,r.category,r.bytes,r.created);
+   if(mimeFixture)run('INSERT INTO employee_document_format VALUES(?,?,?,?,?)',r.tenant,r.id,format.mime,format.extension,digestHex);
   });
   try{
-   const httpMetadata={contentType:'application/pdf',cacheControl:'private, no-store'};
+   const httpMetadata={contentType:format.mime,cacheControl:'private, no-store'};
    if(staged)await staged.clear({key:keyOf(r),data:bytes,httpMetadata,recheck});
    else await bucket.put(keyOf(r),bytes,{httpMetadata});
    const fresh=recheck();

@@ -101,7 +101,7 @@ async function api(path,body){
  if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
  return out;
 }
-const directoryShell=s=>({directoryOnly:true,workspaceSwitchPreview:s.workspaceSwitchPreview,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,documentPilot:s.documentPilot,records:{}});
+const directoryShell=s=>({directoryOnly:true,workspaceSwitchPreview:s.workspaceSwitchPreview,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,documentPilot:s.documentPilot,documentMimeFixture:s.documentMimeFixture,records:{}});
 const entityVisible=m=>admin()||({entities:state?.entityAccess?.canViewEntities,positions:state?.entityAccess?.canViewPositions,assignments:state?.entityAccess?.canViewAssignments})[m]===true;
 async function setEntityCapability(s){if(s?.user?.role==='manager'&&typeof s.entityAccess?.canViewEntities!=='boolean'){try{s.entityAccess=await api('legal-entity-access?limit=1')}catch{s.entityAccess=null}}return s}
 async function refresh(target=module){const directory=lightweight(target),s=await setEntityCapability(await api(directory?'session':'state'));state=!s?.user?null:directory?directoryShell(s):s}
@@ -116,7 +116,7 @@ function draw(){
  if(module==='workflow'&&elevated())handoffUI.mount({L,esc,api,flash,arabic,admin:admin(),currentPath:activePath()});
  if(module==='users')accountsUI.mount({L,esc,api,doAction,badge,date});
  if(module==='employees')employeeDirectoryUI.mount({uid:uid(),L,esc,api,schema,rowAction});
- if(module==='documents'&&state.documentPilot)documentUI.mount({L,esc,date,api});
+ if(module==='documents'&&state.documentPilot)documentUI.mount({L,esc,date,api,mimeMode:state.documentMimeFixture});
  if(reviewUI.has(module)&&reviewAllowed(module))reviewUI.mount(module,{L,esc,api,date,money});
  if(registerUI.has(module))registerUI.mount(module,{uid:uid(),L,esc,api,schema,rowAction,admin:admin(),entityLabel:registerEntityLabel,saveCsv:csv,flash});
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
@@ -241,7 +241,7 @@ function screen(){
  if(m==='dashboard')return dashboard();
  if(m==='attendance')return attendance();
  if(m==='settings')return settingsPage();
- if(m==='documents')return documentUI.render({L,esc,heading,card,info,field,allowed:state.documentPilot});
+ if(m==='documents')return documentUI.render({L,esc,heading,card,info,field,allowed:state.documentPilot,mimeMode:state.documentMimeFixture});
  if(reviewUI.has(m))return reviewUI.render(m,{L,esc,heading,card,info,allowed:reviewAllowed(m)});
  if(registerUI.has(m))return registerUI.render(m,{L,esc,heading,card,field,btn,st});
  if(m==='salary')return heading(m)+(admin()?card(L('Draft calculation','حساب المسودة'),'<form class="form" id="salary-form">'+formFields('salary')+'<p class="fine" id="salary-preview"></p><div class="form-end"><button class="btn primary" type="submit">'+esc(L('Save draft','حفظ المسودة'))+'</button></div></form>'):'')+info(L('These are estimates only. Taxes, mandatory contributions, filings and payments are not processed.','هذه تقديرات فقط. لا تتم معالجة الضرائب أو الاشتراكات الإلزامية أو الإقرارات أو المدفوعات.'),true)+recordCard(m,L('Salary drafts','مسودات الرواتب'),{filter:true});

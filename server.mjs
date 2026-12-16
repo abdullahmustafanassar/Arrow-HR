@@ -15,9 +15,11 @@ db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=30
 function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}
 const bind=process.env.ARROW_HR_BIND||'127.0.0.1';
 const switchFixture=process.env.ARROW_HR_WORKSPACE_SWITCH_FIXTURE==='1',fixtureDocs=process.env.ARROW_HR_DOCUMENTS_FIXTURE==='1';
+const docsMimeFixture=process.env.ARROW_HR_DOCUMENTS_MIME_FIXTURE==='1';
+if(docsMimeFixture&&!fixtureDocs)throw new Error('The MIME check is only available in the local document fixture.');
 if((switchFixture||fixtureDocs)&&(!DEMO||DB!==':memory:'||!['127.0.0.1','::1'].includes(bind)||process.env.ARROW_HR_ORIGIN))throw new Error('Preview features require a loopback-only, in-memory demo.');
 const {api,json,fail,expectedOrigin}=createCore({db,transaction,DEMO,switchFixture,originOverride:process.env.ARROW_HR_ORIGIN,
- documentsBucket:fixtureDocs?memoryDocumentBucket():null,documentsAllowed:req=>fixtureDocs&&['127.0.0.1','localhost','[::1]'].includes(new URL(expectedOrigin(req)).hostname)});
+ documentsMimeFixture:docsMimeFixture,documentsBucket:fixtureDocs?memoryDocumentBucket():null,documentsAllowed:req=>fixtureDocs&&['127.0.0.1','localhost','[::1]'].includes(new URL(expectedOrigin(req)).hostname)});
 const demoLocation=process.env.ARROW_HR_DEMO_DB||':memory:';
 if(demoLocation!==':memory:')mkdirSync(dirname(demoLocation),{recursive:true,mode:0o700});
 const demoDb=new DatabaseSync(demoLocation);
