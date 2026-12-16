@@ -16,7 +16,7 @@ const employeeUI=(()=>{
  }
  const msg=()=>'<p class="msg-error employee-error" role="alert"></p>';
  const group=(title,body)=>'<section class="employee-section"><h3>'+title+'</h3>'+body+'</section>';
- const accept='image/jpeg,image/png,image/webp';
+ const accept='.jpg,.jpeg,.png,image/jpeg,image/png';
  function editor(r,E){
   const {L,esc,btn,field}=E, d=r?.data||{};
   const f=(key,en,ar,opt={})=>field(key,L(en,ar),{value:d[key],...opt});
@@ -55,13 +55,13 @@ const employeeUI=(()=>{
  }
  function photo(r,E){
   const {L,esc,btn}=E,t=(en,ar)=>esc(L(en,ar));
-  return '<div class="employee-panel" data-employee-panel>'+avatar(r,E,true)+'<form class="form" data-employee-form="photo" data-id="'+esc(r.id)+'"><p>'+t('Choose a JPG, PNG or WebP photo up to 8 MB. It will be resized and its metadata will be removed before upload.','اختر صورة JPG أو PNG أو WebP بحدّ أقصى ٨ ميغابايت. سيُغيّر حجمها وتُزال بياناتها الوصفية قبل رفعها.')+'</p><label class="field">'+t('Choose profile photo','اختر الصورة الشخصية')+'<input name="photo" type="file" accept="'+accept+'"></label>'+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+(r.data?.hasPhoto?'<button type="submit" value="remove" class="btn danger">'+t('Remove photo','إزالة الصورة')+'</button>':'')+'<button type="submit" value="upload" class="btn primary">'+t('Upload photo','رفع الصورة')+'</button></div></form></div>';
+  return '<div class="employee-panel" data-employee-panel>'+avatar(r,E,true)+'<form class="form" data-employee-form="photo" data-id="'+esc(r.id)+'"><p>'+t('Choose a JPG, JPEG or PNG photo up to 8 MB. It will be resized and its metadata will be removed before upload.','اختر صورة JPG أو JPEG أو PNG بحدّ أقصى ٨ ميغابايت. سيُغيّر حجمها وتُزال بياناتها الوصفية قبل رفعها.')+'</p><label class="field">'+t('Choose profile photo','اختر الصورة الشخصية')+'<input name="photo" type="file" accept="'+accept+'"></label>'+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+(r.data?.hasPhoto?'<button type="submit" value="remove" class="btn danger">'+t('Remove photo','إزالة الصورة')+'</button>':'')+'<button type="submit" value="upload" class="btn primary">'+t('Upload photo','رفع الصورة')+'</button></div></form></div>';
  }
  function password(r,{L,esc,btn,field}){
   return '<form class="form employee-panel" data-employee-panel data-employee-form="password" data-id="'+esc(r.id)+'"><p class="note">'+esc(L('Setting a new password signs this account out everywhere. Use a unique password and share it only through your approved secure channel.','تعيين كلمة مرور جديدة ينهي جلسات الحساب على جميع الأجهزة. استخدم كلمة مرور فريدة وشاركها فقط عبر القناة الآمنة المعتمدة.'))+'</p>'+field('password',L('New password','كلمة المرور الجديدة'),{type:'password',min:12,max:128,required:true,auto:'new-password'})+field('confirm',L('Confirm new password','تأكيد كلمة المرور الجديدة'),{type:'password',min:12,max:128,required:true,auto:'new-password'})+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+'<button class="btn primary" type="submit">'+esc(L('Set new password','تعيين كلمة مرور جديدة'))+'</button></div></form>';
  }
  async function raster(file){
-  if(!file||!file.size||file.size>8*1024*1024||!accept.split(',').includes(file.type))throw new Error('file');
+  if(!file||!file.size||file.size>8*1024*1024||!/\.(?:jpe?g|png)$/i.test(file.name)||(!['','application/octet-stream','image/jpeg','image/png'].includes(file.type)))throw new Error('file');
   const source=await createImageBitmap(file,{imageOrientation:'from-image'});
   try{
    if(source.width>8000||source.height>8000||source.width*source.height>25000000)throw new Error('file');
@@ -97,7 +97,7 @@ const employeeUI=(()=>{
      if(!confirm(L('Remove this employee’s profile photo?','هل تريد إزالة الصورة الشخصية لهذا الموظف؟')))return;
      await api('employee-photo',{id,remove:true});
     }else{
-     let base64;try{base64=await raster(raw.photo)}catch{err.textContent=L('Choose a valid JPG, PNG or WebP photo under 8 MB and 25 megapixels.','اختر صورة JPG أو PNG أو WebP صالحة تقل عن ٨ ميغابايت و٢٥ ميغابكسل.');return}
+     let base64;try{base64=await raster(raw.photo)}catch{err.textContent=L('Choose a valid JPG, JPEG or PNG photo under 8 MB and 25 megapixels.','اختر صورة JPG أو JPEG أو PNG صالحة تقل عن ٨ ميغابايت و٢٥ ميغابكسل.');return}
      await api('employee-photo',{id,mime:'image/jpeg',base64});
     }
    }
