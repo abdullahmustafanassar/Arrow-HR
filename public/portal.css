@@ -145,3 +145,5 @@
 @media(max-width:420px){.register-filters{grid-template-columns:minmax(0,1fr)}}
 
 .event-cover{display:block;max-inline-size:100%;max-block-size:20rem;object-fit:contain;border-radius:.75rem;margin-block-end:1rem}
+
+.internal-article{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}

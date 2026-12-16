@@ -24,6 +24,7 @@ const paths={
  vacations:'<path d="M13 2 4 15h6l-1 7 11-13h-7l1-7Z"/>',
  salary:'<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8m-8 5h1m3 0h1m3 0h1m-9 4h1m3 0h1m3 0h1m-9 4h1m3 0h1m3 0h1"/>',
  academy:'<path d="m2 10 10-6 10 6-10 6-10-6Zm4 3v5c4 3 8 3 12 0v-5m4-3v7"/>',
+ blog:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',
  events:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2m-8 3h2"/>',
  lifecycle:'<path d="M21 8a9 9 0 1 0 0 8m0 0v4m0-4h-4"/><path d="M12 8v4h3"/>',
  projects:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 13h18m-11 0v2h4v-2"/>',
@@ -58,6 +59,7 @@ const defs={
  leave:['Leave requests','طلبات الإجازة','Submit, review and track requests without losing their status history.','قدّم طلبات الإجازة وراجع حالتها وتابعها.'],
  vacations:['Vacations','الإجازات المعتمدة','Review approved requests and the workspace’s default annual allowance.','راجع الطلبات المعتمدة والاستحقاق السنوي الافتراضي.'],
  academy:['Training academy','أكاديمية التدريب','Organize learning opportunities and available course records.','نظّم فرص التعلم وسجلات الدورات المتاحة.'],
+ blog:['Internal blog','المدونة الداخلية','Draft and share articles with signed-in members of this workspace.','أنشئ المقالات وشاركها مع الأعضاء المسجّلين في مساحة العمل.'],
  events:['Event management','إدارة الفعاليات','Maintain internal events, programs, dates and locations.','نظّم الفعاليات الداخلية والبرامج والتواريخ والمواقع.'],
  lifecycle:['Employee lifecycle','دورة حياة الموظف','Track onboarding, role changes and offboarding milestones.','تابع التأهيل وتغييرات الأدوار وإجراءات انتهاء الخدمة.'],
  projects:['Project management','إدارة المشاريع','Track work initiatives, owners and delivery dates.','تابع مبادرات العمل والمسؤولين ومواعيد التسليم.'],
@@ -65,7 +67,7 @@ const defs={
  settings:['Workspace settings','إعدادات مساحة العمل','Control localization, attendance, workweek and default leave policy.','اضبط اللغة والحضور وأيام العمل وسياسة الإجازات الافتراضية.']
 };
 const title=(m)=>L(defs[m][0],defs[m][1]), desc=(m)=>L(defs[m][2],defs[m][3]);
-const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','documents','hierarchy','departments','entities','positions','assignments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','payroll-review','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','projects']],[['Administration','الإدارة'],['settings','users','entity-access','access-audit']]];
+const groups=[[['Workspace','مساحة العمل'],['dashboard','workflow']],[['People','الأفراد'],['employees','documents','hierarchy','departments','entities','positions','assignments','lifecycle','skills','recruiting','benefits','relations','performance','succession','engagement']],[['Time and leave','الحضور والإجازات'],['attendance','reports','leave','vacations']],[['Pay','الرواتب'],['payroll','salary','payroll-review','expenses']],[['Development and delivery','التطوير والتنفيذ'],['academy','events','blog','projects']],[['Administration','الإدارة'],['settings','users','entity-access','access-audit']]];
 const qp=()=>new URLSearchParams(location.search), moduleFromUrl=()=>Object.hasOwn(defs,qp().get('module'))?qp().get('module'):'dashboard';
 let module=moduleFromUrl(), state=null, authMode=qp().has('trial')?'trial':'login', demo=false, search='', page=1;
 const rows=(m)=>state?.records?.[m]??(m==='vacations'?(state?.records?.leave??[]).filter(x=>x.status==='approved'):m==='salary'?state?.records?.payroll??[]:[]);
@@ -83,6 +85,7 @@ const minutes=(v)=>v===''?'—':(Number(v)||0)+' '+L('min','دقيقة');
 const money=(v,c)=>{if(v===''||v===undefined||v===null||!Number.isFinite(+v))return '—';try{return new Intl.NumberFormat(arabic?'ar':'en-GB',{style:'currency',currency:c||cfg().currency||'USD',maximumFractionDigits:2}).format(+v)}catch{return esc(v)}};
 const quote=(v)=>esc(v===''?'—':v);
 const st={
+ published:['Published','منشور'],
  active:['Active','نشط','good'],approved:['Approved','معتمد','good'],completed:['Completed','مكتمل','good'],locked:['Locked','مقفل','good'],pending:['Pending','قيد المراجعة','warn'],planned:['Planned','مخطط','accent'],draft:['Draft','مسودة','accent'],open:['Open','مفتوح','accent'],rejected:['Rejected','مرفوض','bad'],revoked:['Revoked','ملغى','bad'],archived:['Archived','مؤرشف','bad'],published:['Published','منشور','good'],scheduled:['Scheduled','مجدول','accent'],verified:['Verified','موثق','good'],'in progress':['In progress','قيد التنفيذ','accent'],complete:['Checked out','تم تسجيل الانصراف','good'],'checked-in':['Checked in','تم تسجيل الحضور','accent'],'exception-requested':['Exception requested','طلب استثناء','warn'],'exception-approved':['Exception approved','استثناء معتمد','good'],'exception-rejected':['Exception rejected','استثناء مرفوض','bad'],cancelled:['Cancelled','ملغى','bad'],inactive:['Inactive','غير نشط','bad'],'check-in':['Checked in','تم تسجيل الحضور','good'],'check-out':['Checked out','تم تسجيل الانصراف','accent']
 };
 const badge=(v)=>{let item=st[v]||[String(v||'—'),String(v||'—'),''];return '<span class="badge '+item[2]+'">'+esc(L(item[0],item[1]))+'</span>'};
@@ -145,6 +148,7 @@ const schemas={
  payroll:[col('Payroll record','قيد الراتب',r=>mainName(r,v(r,'employeeName','period'))),col('Period','الفترة',r=>quote(v(r,'period'))),col('Base','الأساسي',r=>money(v(r,'base'),v(r,'currency'))),col('Allowances','البدلات',r=>money(v(r,'allowances'),v(r,'currency'))),col('Deductions','الاستقطاعات',r=>money(v(r,'deductions'),v(r,'currency'))),col('Estimate','التقدير',r=>money(v(r,'net','total','netPay'),v(r,'currency'))),common],
  leave:[col('Request','الطلب',r=>mainName(r,v(r,'employeeName','employee','type'))),col('From','من',r=>date(v(r,'start','startDate'))),col('Until','إلى',r=>date(v(r,'end','endDate'))),col('Days','الأيام',r=>quote(v(r,'days'))),col('Type','النوع',r=>quote(v(r,'type'))),common],
  academy:[col('Course','الدورة',r=>mainName(r)),col('Category','الفئة',r=>quote(v(r,'category','track'))),col('Duration','المدة',r=>quote(v(r,'duration'))),common],
+ blog:[col('Article','المقال',r=>mainName(r)),col('Updated','آخر تحديث',r=>date(r.updatedAt)),common],
  events:[col('Event','الفعالية',r=>mainName(r)),col('Date','التاريخ',r=>date(v(r,'date','startDate'))),col('Location','الموقع',r=>quote(v(r,'location','venue'))),common],
  lifecycle:[col('Milestone','المرحلة',r=>mainName(r)),col('Employee','الموظف',r=>quote(v(r,'employee','employeeName'))),col('Stage','الفئة',r=>quote(v(r,'stage'))),col('Due date','الموعد',r=>date(v(r,'dueDate','due'))),common],
  projects:[col('Project','المشروع',r=>mainName(r)),col('Owner','المسؤول',r=>quote(v(r,'owner','ownerName'))),col('Due date','الموعد',r=>date(v(r,'dueDate','due'))),common],
@@ -152,12 +156,13 @@ const schemas={
  devices:[col('Browser device','المتصفح المسجل',r=>mainName(r)),col('Requested','تاريخ الطلب',r=>date(r.createdAt)),common]
 };
 const schema=(m)=>schemas[m]||schemas[m==='attendance'?'reports':m==='salary'?'payroll':m==='vacations'?'leave':'employees'];
-const editable=['employees','academy','events','lifecycle','projects','skills'];
+const editable=['employees','academy','events','blog','lifecycle','projects','skills'];
 const listFor=(m)=>m==='employees'?employeeDirectoryUI.items():registerUI.has(m)?registerUI.items(m):rows(m);
 const searchable=(r)=>[r.title,r.status,...Object.values(r.data||{})].filter(x=>typeof x==='string'||typeof x==='number').join(' ').toLocaleLowerCase();
 const rowAction=(m,r)=>{
  let b=btn(L('View','عرض'),'view@'+m,{id:r.id,cls:'sm ghost'});
  if(editable.includes(m)&&admin())b+=btn(L('Edit','تعديل'),'edit@'+m,{id:r.id,cls:'sm'});
+ if(m==='blog'&&admin())b+=btn(L('Manage cover','إدارة الغلاف'),'blog-cover@blog',{id:r.id,cls:'sm'});
  if(m==='events'&&admin())b+=btn(L('Manage cover','إدارة الغلاف'),'event-cover@events',{id:r.id,cls:'sm'});
  if(m==='employees'&&admin()&&!r.data?.hasAccount)b+=btn(L('Create login','إنشاء دخول'),'invite@employees',{id:r.id,cls:'sm'});
  if(['attendance','reports'].includes(m)&&elevated()&&r.status==='exception-requested')b+=btn(L('Approve exception','اعتماد الاستثناء'),'exception-approve@attendance',{id:r.id,cls:'sm'})+btn(L('Reject exception','رفض الاستثناء'),'exception-reject@attendance',{id:r.id,cls:'sm danger'});
@@ -253,6 +258,7 @@ function screen(){
 const shape={
  employees:[['title','Full name','الاسم الكامل',{required:true}],['email','Work email','البريد الوظيفي',{type:'email'}],['department','Department','القسم'],['position','Job title','المسمى الوظيفي'],['location','Site / city','الموقع / المدينة'],['startDate','Start date','تاريخ البدء',{type:'date'}]],
  academy:[['title','Course title','اسم الدورة',{required:true}],['category','Category','الفئة'],['duration','Duration','المدة']],
+ blog:[['title','Article title','عنوان المقال',{required:true}],['articleBody','Article text','نص المقال',{type:'textarea',max:6000}]],
  events:[['title','Event title','اسم الفعالية',{required:true}],['date','Event date','تاريخ الفعالية',{type:'date'}],['location','Location','الموقع']],
  lifecycle:[['title','Milestone','المرحلة',{required:true}],['employee','Employee','الموظف'],['stage','Stage','الفئة',{choices:[['Onboarding','Onboarding','التأهيل'],['Development','Development','التطوير'],['Offboarding','Offboarding','إنهاء الخدمة']]}],['dueDate','Due date','الموعد',{type:'date'}]],
  projects:[['title','Project name','اسم المشروع',{required:true}],['owner','Owner','المسؤول'],['dueDate','Due date','الموعد',{type:'date'}]],
@@ -268,6 +274,7 @@ const allStatus=[['active','Active','نشط'],['planned','Planned','مخطط'],[
 const statuses={
  employees:[['active','Active','نشط'],['inactive','Inactive','غير نشط']],
  academy:[['draft','Draft','مسودة'],['active','Active','نشط'],['completed','Completed','مكتمل']],
+ blog:[['draft','Draft (admins only)','مسودة (للمديرين فقط)'],['published','Published (workspace members)','منشور (لأعضاء مساحة العمل)']],
  events:[['planned','Planned','مخطط'],['completed','Completed','مكتمل'],['cancelled','Cancelled','ملغى']],
  lifecycle:allStatus, projects:allStatus,
  skills:[['active','Active','نشط'],['draft','Draft','مسودة']]
@@ -332,6 +339,10 @@ function editDialog(m,r=null){
  dialog(m==='devices'?L('Enroll browser','تسجيل المتصفح'):m==='exceptions'?L('Request an attendance exception','طلب استثناء للحضور'):m==='invite'?L('Create a pilot login','إنشاء دخول تجريبي'):m==='leave'?L('New leave request','طلب إجازة جديد'):r?L('Edit record','تعديل السجل'):L('New record','سجل جديد'),'<form class="form" id="edit-form" data-module="'+mapped+'" data-action="'+action+'" data-id="'+esc(r?.id||'')+'">'+fields+'<p class="msg-error" id="edit-error" role="alert"></p><div class="form-end">'+(r&&editable.includes(m)?btn(L('Archive','أرشفة'),'archive@'+m,{id:r.id,cls:'danger'}):'')+btn(L('Cancel','إلغاء'),'close-dialog')+'<button class="btn primary" type="submit">'+esc(m==='leave'?L('Submit request','إرسال الطلب'):L('Save','حفظ'))+'</button></div></form>');
 }
 function viewDialog(m,r){
+ if(m==='blog'){
+  const cover=r.data?.hasCover?'<img class="event-cover" src="/api/blog-cover?id='+encodeURIComponent(r.id)+'&amp;v='+encodeURIComponent(r.data.coverUpdatedAt||'')+'" alt="">':'';
+  return dialog(display(r),cover+'<article class="internal-article" dir="auto">'+esc(r.data?.articleBody||L('No text yet.','لا يوجد نص بعد.'))+'</article>');
+ }
  if(m==='employees')return dialog(L('Employee profile','ملف الموظف'),employeeUI.profile(r,{L,esc,btn,badge,icon,initials,arabic,admin:admin(),selfId:uid(),linkedEmployee:state?.user?.employeeId}));
  const fields=shape[m==='salary'||m==='payroll'?'salary':m==='vacations'?'leave':m]||[];
  const ds=fields.filter(([k])=>k!=='title').flatMap(([k,en,ar])=>{let val=extra(r,k);return val!==''&&typeof val!=='object'?[[L(en,ar),val]]:[]});
@@ -476,6 +487,7 @@ async function command(el){
  if(c==='page-prev'||c==='page-next'){page+=c==='page-prev'?-1:1;$('#results').innerHTML=tableBlock(module,{filter:true});$('#results .scroll')?.focus();return}
  if(c==='export'){csv(m);return}
  if(c==='check-in'||c==='check-out'){await punch(c);return}
+ if(c==='blog-cover'&&m==='blog'&&record&&admin())return dialog(L('Manage article cover','إدارة غلاف المقال'),employeeUI.cover(record,{L,esc,btn,blog:true}));
  if(c==='event-cover'&&m==='events'&&record&&admin())return dialog(L('Manage event cover','إدارة غلاف الفعالية'),employeeUI.cover(record,{L,esc,btn}));
  if(c==='employee-photo'&&record&&admin())return dialog(L('Manage profile photo','إدارة الصورة الشخصية'),employeeUI.photo(record,{L,esc,btn,initials,arabic}));
  if(c==='employee-security'&&record&&admin())return dialog(L('Set a new password','تعيين كلمة مرور جديدة'),employeeUI.password(record,{L,esc,btn,field}));

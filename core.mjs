@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS org_departments(tenant TEXT NOT NULL REFERENCES works
 CREATE INDEX IF NOT EXISTS org_departments_scope ON org_departments(tenant,archived_at,name_key);
 CREATE TABLE IF NOT EXISTS employee_photos(tenant TEXT NOT NULL REFERENCES workspaces(id),employee_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,employee_id));
 CREATE TABLE IF NOT EXISTS event_covers(tenant TEXT NOT NULL REFERENCES workspaces(id),event_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,event_id));
+CREATE TABLE IF NOT EXISTS blog_covers(tenant TEXT NOT NULL REFERENCES workspaces(id),article_id TEXT NOT NULL,mime TEXT NOT NULL,base64 TEXT NOT NULL,PRIMARY KEY(tenant,article_id));
+CREATE INDEX IF NOT EXISTS blog_records_budget ON records(module,status) WHERE module='blog';
 ${workflowSchema}
 ${entitySchema}
 ${entityAccessSchema}
@@ -53,8 +55,8 @@ async function check(p,h){
  return equal(pwd(p,h.split(':')[0]),h);
 }
 const cfg={timezone:'Africa/Cairo',currency:'EGP',locale:'en',workweek:[0,1,2,3,4],leaveDays:21,attendanceMode:'flexible',siteName:'Main office',siteLat:30.101,siteLng:31.325,radiusMeters:200,deviceRequired:false};
-const mods=['employees','attendance','leave','payroll','academy','events','lifecycle','projects','skills',...workforceModules];
-const fields={employees:'email department position location employmentType hireDate startDate managerId',academy:'category track trainer duration course due dueDate date capacity progress notes',events:'date time location capacity organizer notes',lifecycle:'employee stage due dueDate owner notes checklist',projects:'owner due dueDate date team progress notes milestone',skills:'employee skill level evidence expiry notes'};
+const mods=['employees','attendance','leave','payroll','academy','events','blog','lifecycle','projects','skills',...workforceModules];
+const fields={employees:'email department position location employmentType hireDate startDate managerId',academy:'category track trainer duration course due dueDate date capacity progress notes',events:'date time location capacity organizer notes',blog:'articleBody',lifecycle:'employee stage due dueDate owner notes checklist',projects:'owner due dueDate date team progress notes milestone',skills:'employee skill level evidence expiry notes'};
 function fail(message,status=400){throw Object.assign(new Error(message),{status});}
 function txt(v,m=120){if(typeof v!=='string'||!v.trim()||v.trim().length>m||/[\u0000-\u001f\u007f]/u.test(v))fail('Invalid text field.');return v.trim();}
 function num(v,lo,hi){const n=Number(v);if(v===null||v===''||!['number','string'].includes(typeof v)||!Number.isFinite(n)||n<lo||n>hi)fail('Invalid numeric field.');return n;}
@@ -97,7 +99,7 @@ function state(u,w,req){
   if(!Object.hasOwn(records,r.module))continue;
   if(workforceModules.includes(r.module)&&!mayReadWorkforce(u,r,teamUser))continue;
   if(u.role!=='admin'){
-   if(r.module==='payroll')continue;
+   if(r.module==='payroll'||(r.module==='blog'&&r.status!=='published'))continue;
    if(r.module==='employees'&&r.id!==u.employee_id&&!team(u,r.id))continue;
    if(['attendance','leave','lifecycle','skills'].includes(r.module)&&r.owner!==u.id&&!teamUser(u,r.owner))continue;
   }
@@ -278,7 +280,10 @@ function edit(u,m,a,d,passwordDigest){
  for(const k of fields[m].split(' ')){
   if(!Object.hasOwn(d,k))continue;
   const v=d[k];
-  if(v===null||v==='')f[k]='';
+  if(m==='blog'&&k==='articleBody'){
+   if(typeof v!=='string'||v.trim().length>6000||Array.from(v).some(c=>c.charCodeAt(0)<32&&!['\n','\r','\t'].includes(c)))fail('Article must be plain text up to 6,000 characters.',422);
+   f[k]=v.trim().replace(/\r\n?/g,'\n');
+  }else if(v===null||v==='')f[k]='';
   else if(k==='email')f[k]=em(v);
   else if(m==='employees'&&k==='managerId')f[k]=organisation.manager(u,a==='update'?d.id:null,v);
   else if(["hireDate","startDate","date","due","dueDate","expiry"].includes(k))f[k]=dt(v);
@@ -286,11 +291,22 @@ function edit(u,m,a,d,passwordDigest){
   else if(k==='checklist'&&Array.isArray(v))f[k]=v.slice(0,30).map(x=>txt(x,120));
   else f[k]=txt(v,k==='notes'?600:120);
  }
- const status=(x,otherwise)=>x===undefined||x===''?otherwise:txt(x,32);
+ const status=(x,otherwise)=>{
+  const value=x===undefined||x===''?otherwise:txt(x,32);
+  if(m==='blog'&&!['draft','published'].includes(value))fail('Choose Draft or Published.',422);
+  return value;
+ };
+ const validateBlog=(status,data)=>{if(m==='blog'&&status==='published'&&!data.articleBody)fail('Add article text before publishing.',422);};
  if(d.status==='archived')fail('Use the archive action.');
  if(a==='create'){
   const owner=(m==='skills'||m==='lifecycle')&&d.ownerId?one('SELECT id FROM users WHERE tenant=? AND id=?',u.tenant,txt(d.ownerId,64))?.id??null:null;
-  return add(u.tenant,m,owner,txt(d.title??(m==='employees'?(f.nameEn||f.nameAr):null)),status(d.status,m==='employees'?'active':'planned'),f);
+  const next=status(d.status,m==='employees'?'active':m==='blog'?'draft':'planned');
+  if(m==='blog'){
+   if(one("SELECT count(*) AS n FROM records WHERE tenant=? AND module='blog' AND status!='archived'",u.tenant).n>=50)fail('Archive an existing article before adding another. Workspace limit is 50.',409);
+   if(one("SELECT count(*) AS n FROM records WHERE module='blog'").n>=2000)fail('The pilot article budget is full.',409);
+  }
+  validateBlog(next,f);
+  return add(u.tenant,m,owner,txt(d.title??(m==='employees'?(f.nameEn||f.nameAr):null)),next,f);
  }
  const r=find(u,m,d.id);
  if(a==='archive'){
@@ -298,11 +314,15 @@ function edit(u,m,a,d,passwordDigest){
   if(m==='employees'&&one('SELECT id FROM org_departments WHERE tenant=? AND lead_employee_id=? AND archived_at IS NULL',u.tenant,r.id))fail('Replace this employee as department lead before archiving.',409);
   if(m==='employees'&&one("SELECT 1 FROM records e JOIN users u ON u.tenant=e.tenant AND u.id=json_extract(e.data,'$.managerId') WHERE e.tenant=? AND e.module='employees' AND e.status!='archived' AND u.employee_id=? LIMIT 1",u.tenant,r.id))fail('Reassign this employee’s direct reports before archiving.',409);
   if(m==='employees'&&one('SELECT u.id FROM users u WHERE u.tenant=? AND u.employee_id=? AND NOT EXISTS (SELECT 1 FROM account_disables a WHERE a.tenant=u.tenant AND a.user_id=u.id)',u.tenant,r.id))fail('Deactivate this employee’s login before archiving.',409);
+  if(m==='blog'){
+   run('DELETE FROM blog_covers WHERE tenant=? AND article_id=?',u.tenant,r.id);
+   return change(u,r,'archived');
+  }
   if(m==='events')run('DELETE FROM event_covers WHERE tenant=? AND event_id=?',u.tenant,r.id);
   if(m==='employees')run('DELETE FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
   return change(u,r,'archived');
  }
- if(a==='update'){const prior=JSON.parse(r.data);if(m==='employees'&&prior.departmentId&&Object.hasOwn(f,'department')&&f.department!==prior.department)fail('Change managed department assignments in Departments.',409);return change(u,r,status(d.status,r.status),{...prior,...f},d.title===undefined?r.title:txt(d.title));}
+ if(a==='update'){const prior=JSON.parse(r.data);if(m==='employees'&&prior.departmentId&&Object.hasOwn(f,'department')&&f.department!==prior.department)fail('Change managed department assignments in Departments.',409);const next=status(d.status,r.status),data={...prior,...f};validateBlog(next,data);return change(u,r,next,data,d.title===undefined?r.title:txt(d.title));}
  if(a==='set-password'&&m==='employees'){
   const target=profiles.accountToReset(u,r.id);
   if(!passwordDigest)fail('A new password is required.');
@@ -436,12 +456,13 @@ async function api(req,res,path){
   return documentPilot.handle({req,res,u,w,path,query:new URL(req.url,expectedOrigin(req)).searchParams,session:()=>getSession(req),expectedOrigin:expectedOrigin(req),rate});
  }
  if(req.method==='GET'){
-  if(path==='/api/event-cover'||path==='/api/employee-photo'){
+  if(path==='/api/blog-cover'||path==='/api/event-cover'||path==='/api/employee-photo'){
    if(!u)fail('Sign in to continue.',401);
-   const event=path==='/api/event-cover';
-   const x=new URL(req.url,expectedOrigin(req)).searchParams.get('id'),r=find(u,event?'events':'employees',x);
-   if(!event&&r.id!==u.employee_id&&!team(u,r.id))fail('Photo not found.',404);
-   const image=one(event?'SELECT mime,base64 FROM event_covers WHERE tenant=? AND event_id=?':'SELECT mime,base64 FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
+   const event=path==='/api/event-cover',blog=path==='/api/blog-cover';
+   const x=new URL(req.url,expectedOrigin(req)).searchParams.get('id'),r=find(u,event?'events':blog?'blog':'employees',x);
+   if(blog&&u.role!=='admin'&&r.status!=='published')fail('Photo not found.',404);
+   if(!event&&!blog&&r.id!==u.employee_id&&!team(u,r.id))fail('Photo not found.',404);
+   const image=one(event?'SELECT mime,base64 FROM event_covers WHERE tenant=? AND event_id=?':blog?'SELECT mime,base64 FROM blog_covers WHERE tenant=? AND article_id=?':'SELECT mime,base64 FROM employee_photos WHERE tenant=? AND employee_id=?',u.tenant,r.id);
    if(!image)fail('Photo not found.',404);
    res.setHeader('Content-Type',image.mime);res.setHeader('Cache-Control','private, no-store');
    res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('X-Content-Type-Options','nosniff');
@@ -477,28 +498,31 @@ async function api(req,res,path){
  }
  if(req.method!=='POST')fail('Method not allowed.',405);
  if(req.headers.origin!==expectedOrigin(req))fail('Only same-origin requests are accepted.',403);
- if(path==='/api/event-cover'){
+ if(path==='/api/event-cover'||path==='/api/blog-cover'){
+  const blog=path==='/api/blog-cover',coverModule=blog?'blog':'events',table=blog?'blog_covers':'event_covers',column=blog?'article_id':'event_id';
   if(!u)fail('Sign in to continue.',401);
   access(u,'admin');
   const d=await body(req,photoRequestLimit),[current,workspace]=getSession(req);
   if(!current||current.id!==u.id||current.tenant!==u.tenant)fail('Sign in to continue.',401);
   access(current,'admin');
   if(Date.parse(workspace.trial_ends)<=Date.now())fail('Trial ended. Workspace is read-only.',402);
-  rate(req,'event-cover',60);
+  rate(req,coverModule+'-cover',60);
   tx(()=>{
-   const r=find(current,'events',d.id),p=JSON.parse(r.data);
+   const r=find(current,coverModule,d.id),p=JSON.parse(r.data);
    if(d.remove===true){
-    run('DELETE FROM event_covers WHERE tenant=? AND event_id=?',current.tenant,r.id);
+    run('DELETE FROM '+table+' WHERE tenant=? AND '+column+'=?',current.tenant,r.id);
     delete p.hasCover;delete p.coverUpdatedAt;
    }else{
-    if(!one('SELECT 1 FROM event_covers WHERE tenant=? AND event_id=?',current.tenant,r.id)&&one('SELECT count(*) AS n FROM event_covers WHERE tenant=?',current.tenant).n>=25)fail('Workspace has reached its 25 event cover limit. Remove an existing cover first.',409);
-    if(!one('SELECT 1 FROM event_covers WHERE tenant=? AND event_id=?',current.tenant,r.id)&&one('SELECT count(*) AS n FROM event_covers').n>=300)fail('The pilot event cover budget is full.',409);
+    if(!one('SELECT 1 FROM '+table+' WHERE tenant=? AND '+column+'=?',current.tenant,r.id)){
+     if(one('SELECT count(*) AS n FROM '+table+' WHERE tenant=?',current.tenant).n>=25)fail('Workspace has reached its 25 cover limit for this module. Remove an existing cover first.',409);
+     if(one('SELECT count(*) AS n FROM '+table).n>=300)fail('The pilot cover budget for this module is full.',409);
+    }
     const {mime,base64}=normalizePhoto(d,fail);
-    run('INSERT INTO event_covers VALUES(?,?,?,?) ON CONFLICT(tenant,event_id) DO UPDATE SET mime=excluded.mime,base64=excluded.base64',current.tenant,r.id,mime,base64);
+    run('INSERT INTO '+table+' VALUES(?,?,?,?) ON CONFLICT(tenant,'+column+') DO UPDATE SET mime=excluded.mime,base64=excluded.base64',current.tenant,r.id,mime,base64);
     p.hasCover=true;p.coverUpdatedAt=now();
    }
    change(current,r,r.status,p);
-   run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',current.tenant,id(),current.id,'events',d.remove===true?'remove-cover':'upload-cover',r.id,now());
+   run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',current.tenant,id(),current.id,coverModule,d.remove===true?'remove-cover':'upload-cover',r.id,now());
   });
   return json(res,200,{ok:true});
  }
