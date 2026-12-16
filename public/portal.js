@@ -121,6 +121,7 @@ function draw(){
  if(module==='employees')employeeDirectoryUI.mount({uid:uid(),L,esc,api,schema,rowAction});
  if(module==='documents'&&state.documentPilot)documentUI.mount({L,esc,date,api,mimeMode:state.documentMimeFixture,hosted:state.documentHosted});
  if(reviewUI.has(module)&&reviewAllowed(module))reviewUI.mount(module,{L,esc,api,date,money});
+ if(module==='dashboard'&&admin())mountWorkforceAnalytics();
  if(registerUI.has(module))registerUI.mount(module,{uid:uid(),L,esc,api,schema,rowAction,admin:admin(),entityLabel:registerEntityLabel,saveCsv:csv,flash});
  const toggler=$('.hamburger');if(toggler){toggler.setAttribute('aria-controls','rail');toggler.setAttribute('aria-expanded','false')}
 }
@@ -199,6 +200,25 @@ function dashDonut(series){
  let offset=0;
  return '<div class="dash-breakdown"><div class="dash-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="dash-track" r="44" cx="60" cy="60"/>'+series.map(([,n,t])=>{const from=offset;offset+=n/total*100;return '<circle class="dash-stroke '+t+'" r="44" cx="60" cy="60" pathLength="100" transform="rotate(-90 60 60)" stroke-dasharray="'+(n/total*100)+' 100" stroke-dashoffset="'+(-from)+'"/>'}).join('')+'</svg><b>'+esc(dashNum(total))+'</b></div>'+dashList(series)+'</div>';
 }
+function mountWorkforceAnalytics(){
+ const form=$('#workforce-analytics'),output=$('#workforce-results'),status=$('#workforce-status'),download=$('#workforce-export');
+ if(!form)return;
+ const show=async()=>{
+  const q=new URLSearchParams(new FormData(form));
+  for(const [k,v] of q)if(!v)q.delete(k);
+  download.hidden=true;output.replaceChildren();status.textContent=L('Loading…','جارٍ التحميل…');
+  try{
+   const report=await api('workforce-analytics?'+q);
+   if(!form.isConnected)return;
+   form.elements.start.value=report.start;form.elements.end.value=report.end;
+   const headings=[L('Date','التاريخ'),L('Check-ins','الحضور'),L('Completed sessions','الجلسات المكتملة'),L('Worked minutes','دقائق العمل'),L('Approved leave starts','بداية الإجازات المعتمدة')];
+   output.innerHTML='<p>'+esc(L('Active employees now: ','الموظفون النشطون حاليًا: '))+esc(report.activeHeadcount)+'</p><div tabindex="0" style="overflow:auto"><table><thead><tr>'+headings.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+report.days.map(d=>'<tr>'+[d.date,d.checkIns,d.completed,d.workedMinutes,d.approvedLeaveStarts].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+   download.href='/api/workforce-analytics?'+new URLSearchParams({start:report.start,end:report.end,format:'csv'});download.hidden=false;
+   status.textContent='';
+  }catch(e){if(form.isConnected)status.textContent=L('Could not load the report. Choose a window of up to 31 days.','تعذّر تحميل التقرير. اختر فترة لا تزيد على ٣١ يومًا.');}
+ };
+ form.addEventListener('submit',e=>{e.preventDefault();show();});show();
+}
 function dashboard(){
  const employees=rows('employees'), leave=rows('leave'), attendance=rows('attendance'), payroll=rows('payroll'), trial=ws().trialEnds||ws().trialEndsAt;
  const actual=attendance.filter(r=>r.status==='checked-in'||r.status==='complete');
@@ -229,6 +249,7 @@ function dashboard(){
  card(L('Leave breakdown','حالات الإجازات'),dashDonut(leaveSeries),{sub:L('Requests grouped by status','الطلبات بحسب الحالة')})+
  card(L('Employees by department','الموظفون حسب القسم'),depts.length?'<div class="dash-depts">'+depts.map(([label,n])=>'<div><span>'+esc(label)+'</span><progress aria-label="'+esc(label)+'" value="'+n+'" max="'+employees.length+'"></progress><b>'+esc(dashNum(n))+'</b></div>').join('')+'</div>':dashEmpty(),{sub:L('Most represented departments in your view','الأقسام الأكثر ظهورًا في سجلاتك')})+
  card(L('Attendance record status','حالات سجلات الحضور'),dashDonut(punchSeries),{sub:L('Sessions and exceptions','الجلسات والاستثناءات')})+'</div>'+
+ (admin()?card(L('Workforce analytics','تحليلات القوى العاملة'),'<p>'+esc(L('Exact workspace totals. The date window uses recorded work dates and planned leave start dates, not absence or payroll totals.','إجماليات مساحة العمل. تستند الفترة إلى تواريخ العمل المسجلة وتواريخ بدء الإجازات المخططة، لا إلى الغياب أو الرواتب.'))+'</p><form id="workforce-analytics" class="form">'+field('start',L('Start date','تاريخ البداية'),{type:'date'})+field('end',L('End date','تاريخ النهاية'),{type:'date'})+'<button class="btn primary" type="submit">'+esc(L('Run report','عرض التقرير'))+'</button></form><p id="workforce-status" role="status"></p><a id="workforce-export" class="btn sm" hidden>'+esc(L('Download daily CSV','تنزيل ملف CSV اليومي'))+'</a><div id="workforce-results"></div>'):'')+
  card(L('Recent leave activity','نشاط الإجازات الأخير'),latest.length?feed:dashEmpty(),{right:aBtn(L('Open leave','عرض الإجازات'),'leave','sm')});
 }
 function attendance(){
@@ -246,6 +267,7 @@ function screen(){
  if(m==='users')return accountsUI.render({L,esc,heading,info,card,aBtn,admin,rows,date});
  if(Object.hasOwn(workforceUI.definitions,m))return workforceUI.render(m,{L,esc,rows,admin,elevated,heading,info,card,btn});
  if(m==='dashboard')return dashboard();
+ if(m==='academy'&&state.learning)return heading(m,admin()?btn(L('Add course','إضافة دورة'),'create@academy',{icon:'add',cls:'primary'}):'')+learningUI.render({L,esc,field,card,info,btn,data:state.learning,courses:rows('academy'),employees:rows('employees'),isAdmin:admin(),date})+recordCard(m,L('Course catalog','دليل الدورات'),{filter:true});
  if(m==='attendance')return attendance();
  if(m==='settings')return settingsPage();
  if(m==='documents')return documentUI.render({L,esc,heading,card,info,field,allowed:state.documentPilot,mimeMode:state.documentMimeFixture,hosted:state.documentHosted});
@@ -258,7 +280,7 @@ function screen(){
 }
 const shape={
  employees:[['title','Full name','الاسم الكامل',{required:true}],['email','Work email','البريد الوظيفي',{type:'email'}],['department','Department','القسم'],['position','Job title','المسمى الوظيفي'],['location','Site / city','الموقع / المدينة'],['startDate','Start date','تاريخ البدء',{type:'date'}]],
- academy:[['title','Course title','اسم الدورة',{required:true}],['category','Category','الفئة'],['duration','Duration','المدة']],
+ academy:[['title','Course title','اسم الدورة',{required:true}],['category','Category','الفئة'],['duration','Duration','المدة'],['notes','Course instructions (plain text)','تعليمات الدورة (نص)',{max:600}]],
  blog:[['title','Article title','عنوان المقال',{required:true}],['articleBody','Article text','نص المقال',{type:'textarea',max:6000}]],
  events:[['title','Event title','اسم الفعالية',{required:true}],['date','Event date','تاريخ الفعالية',{type:'date'}],['location','Location','الموقع']],
  lifecycle:[['title','Milestone','المرحلة',{required:true}],['employee','Employee','الموظف'],['stage','Stage','الفئة',{choices:[['Onboarding','Onboarding','التأهيل'],['Development','Development','التطوير'],['Offboarding','Offboarding','إنهاء الخدمة']]}],['dueDate','Due date','الموعد',{type:'date'}]],
@@ -487,6 +509,7 @@ async function command(el){
  if(c==='demo-login'){return login({email:'demo@arrowhr.example',password:'ArrowHR-Demo!2026'},'login')}
  if(c==='page-prev'||c==='page-next'){page+=c==='page-prev'?-1:1;$('#results').innerHTML=tableBlock(module,{filter:true});$('#results .scroll')?.focus();return}
  if(c==='export'){csv(m);return}
+ if((c==='learning-prev'||c==='learning-next')&&state.learning){const target=state.learning.page+(c==='learning-next'?1:-1);state.learning=await api('learning?page='+target);draw();return}
  if(c==='check-in'||c==='check-out'){await punch(c);return}
  if(c==='blog-cover'&&m==='blog'&&record&&admin())return dialog(L('Manage article cover','إدارة غلاف المقال'),employeeUI.cover(record,{L,esc,btn,blog:true}));
  if(c==='event-cover'&&m==='events'&&record&&admin())return dialog(L('Manage event cover','إدارة غلاف الفعالية'),employeeUI.cover(record,{L,esc,btn}));
