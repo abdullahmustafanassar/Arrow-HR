@@ -1,4 +1,4 @@
-import {documentLimit} from './employee-documents.mjs';
+import {documentLimit,hostedDocumentLimit} from './employee-documents.mjs';
 import {photoRequestLimit} from './employee-profile.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -15,6 +15,7 @@ const security={
 function safeHeaders(extra={}){return new Headers({...security,...extra})}
 function apiError(status,message){return Response.json({error:message},{status,headers:safeHeaders({'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'})})}
 const fixtureHost=(env,host)=>env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET&&['localhost','127.0.0.1','[::1]'].includes(host);
+export const hostedDocumentHost=(env,url)=>env.HR_DOCUMENTS_LIVE==='1'&&!!env.HR_DOCUMENTS_PRIVATE&&env.HR_DOCUMENTS_FIXTURE!=='1'&&url.origin==='https://hr.arrowsolutions-eg.com';
 let activeHashes=0;
 async function kdf(pass,salt){
  if(activeHashes>=2)throw Object.assign(new Error('Please retry sign-in in a moment.'),{status:503});
@@ -47,8 +48,10 @@ export class HrPilotStore extends DurableObject {
   this.env=env;
   const fixture=env.HR_DOCUMENTS_FIXTURE==='1'&&!!env.HR_DOCUMENTS_BUCKET;
   this.core=createCore({db,transaction:f=>storage.transactionSync(f),hostedPilot:!fixture,DEMO:fixture,
-   documentsBucket:fixture?env.HR_DOCUMENTS_BUCKET:null,
-   documentsAllowed:req=>fixtureHost(env,new URL('http://'+req.headers.host).hostname),
+   documentsBucket:fixture?env.HR_DOCUMENTS_BUCKET:(env.HR_DOCUMENTS_LIVE==='1'?env.HR_DOCUMENTS_PRIVATE:null),
+   documentsHosted:!fixture&&env.HR_DOCUMENTS_LIVE==='1'&&!!env.HR_DOCUMENTS_PRIVATE,
+   documentsMimeFixture:!fixture&&env.HR_DOCUMENTS_LIVE==='1'&&!!env.HR_DOCUMENTS_PRIVATE,
+   documentsAllowed:req=>fixtureHost(env,new URL('http://'+req.headers.host).hostname)||hostedDocumentHost(env,new URL((req.socket.encrypted?'https:':'http:')+'//'+req.headers.host)),
    inviteHashes:String(env.HR_PILOT_INVITE_HASHES||'').split(',').filter(s=>/^[a-f0-9]{64}$/.test(s)),
    hashPassword:fixture?undefined:hashPassword,verifyPassword:fixture?undefined:verifyPassword});
  }
@@ -109,10 +112,10 @@ export default {
   if(path==='/api/demo-request'||path.startsWith('/api/demo-requests'))
    return env.HR_PILOT.getByName('isolated-demo-inbox-v1').fetch(request);
   if(path.startsWith('/api/workspace-preview/'))return apiError(404,'Not found.');
-  if((path==='/api/employee-documents'||path.startsWith('/api/employee-documents/'))&&!fixtureHost(env,url.hostname))return apiError(404,'Not found.');
+  if((path==='/api/employee-documents'||path.startsWith('/api/employee-documents/'))&&!fixtureHost(env,url.hostname)&&!hostedDocumentHost(env,url))return apiError(404,'Not found.');
   if(path.startsWith('/api/')){
    const len=Number(request.headers.get('Content-Length'));
-   if(len>(path==='/api/employee-photo'&&request.method==='POST'?photoRequestLimit:path==='/api/employee-documents'&&request.method==='POST'?documentLimit:24000))return apiError(413,'Request is too large.');
+   if(len>(['/api/employee-photo','/api/event-cover'].includes(path)&&request.method==='POST'?photoRequestLimit:path==='/api/employee-documents'&&request.method==='POST'?(hostedDocumentHost(env,url)?hostedDocumentLimit:documentLimit):24000))return apiError(413,'Request is too large.');
    return env.HR_PILOT.getByName(fixtureHost(env,url.hostname)?'isolated-document-fixtures-v1':'isolated-hosted-pilot-v1').fetch(request);
   }
   if(!['GET','HEAD'].includes(request.method))return apiError(405,'Method not allowed.');

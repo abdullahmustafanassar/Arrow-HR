@@ -57,17 +57,30 @@ const employeeUI=(()=>{
   const {L,esc,btn}=E,t=(en,ar)=>esc(L(en,ar));
   return '<div class="employee-panel" data-employee-panel>'+avatar(r,E,true)+'<form class="form" data-employee-form="photo" data-id="'+esc(r.id)+'"><p>'+t('Choose a JPG, JPEG or PNG photo up to 8 MB. It will be resized and its metadata will be removed before upload.','اختر صورة JPG أو JPEG أو PNG بحدّ أقصى ٨ ميغابايت. سيُغيّر حجمها وتُزال بياناتها الوصفية قبل رفعها.')+'</p><label class="field">'+t('Choose profile photo','اختر الصورة الشخصية')+'<input name="photo" type="file" accept="'+accept+'"></label>'+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+(r.data?.hasPhoto?'<button type="submit" value="remove" class="btn danger">'+t('Remove photo','إزالة الصورة')+'</button>':'')+'<button type="submit" value="upload" class="btn primary">'+t('Upload photo','رفع الصورة')+'</button></div></form></div>';
  }
+ function cover(r,{L,esc,btn}){
+  return '<form class="form" data-employee-form="cover" data-id="'+esc(r.id)+'"><p>'+esc(L('Visible only to signed-in members of this workspace. Choose a JPG, JPEG or PNG up to 8 MB.','تظهر الصورة فقط لأعضاء مساحة العمل المسجّلين. اختر صورة JPG أو JPEG أو PNG حتى ٨ ميغابايت.'))+'</p><label class="field">'+esc(L('Choose event cover','اختر غلاف الفعالية'))+'<input name="photo" type="file" accept="'+accept+'"></label>'+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+(r.data?.hasCover?'<button type="submit" value="remove" class="btn danger">'+esc(L('Remove cover','إزالة الغلاف'))+'</button>':'')+'<button type="submit" value="upload" class="btn primary">'+esc(L('Upload cover','رفع الغلاف'))+'</button></div></form>';
+ }
  function password(r,{L,esc,btn,field}){
   return '<form class="form employee-panel" data-employee-panel data-employee-form="password" data-id="'+esc(r.id)+'"><p class="note">'+esc(L('Setting a new password signs this account out everywhere. Use a unique password and share it only through your approved secure channel.','تعيين كلمة مرور جديدة ينهي جلسات الحساب على جميع الأجهزة. استخدم كلمة مرور فريدة وشاركها فقط عبر القناة الآمنة المعتمدة.'))+'</p>'+field('password',L('New password','كلمة المرور الجديدة'),{type:'password',min:12,max:128,required:true,auto:'new-password'})+field('confirm',L('Confirm new password','تأكيد كلمة المرور الجديدة'),{type:'password',min:12,max:128,required:true,auto:'new-password'})+msg()+'<div class="form-end">'+btn(L('Cancel','إلغاء'),'close-dialog')+'<button class="btn primary" type="submit">'+esc(L('Set new password','تعيين كلمة مرور جديدة'))+'</button></div></form>';
  }
- async function raster(file){
+ async function raster(file,cover=false){
   if(!file||!file.size||file.size>8*1024*1024||!/\.(?:jpe?g|png)$/i.test(file.name)||(!['','application/octet-stream','image/jpeg','image/png'].includes(file.type)))throw new Error('file');
+  if(cover){
+   const a=new Uint8Array(await file.slice(0,8).arrayBuffer());
+   const png=[137,80,78,71,13,10,26,10].every((byte,i)=>a[i]===byte);
+   const jpg=a[0]===255&&a[1]===216&&a[2]===255;
+   if(/\.png$/i.test(file.name)?!png:!jpg)throw new Error('file');
+  }
   const source=await createImageBitmap(file,{imageOrientation:'from-image'});
   try{
    if(source.width>8000||source.height>8000||source.width*source.height>25000000)throw new Error('file');
-   const side=Math.min(source.width,source.height), canvas=document.createElement('canvas');canvas.width=canvas.height=Math.min(side,512);
+   const side=Math.min(source.width,source.height), canvas=document.createElement('canvas');
+   const scale=Math.min(1,768/Math.max(source.width,source.height));
+   canvas.width=cover?Math.max(1,Math.round(source.width*scale)):Math.min(side,512);
+   canvas.height=cover?Math.max(1,Math.round(source.height*scale)):canvas.width;
    const c=canvas.getContext('2d',{alpha:false});c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height);
-   c.drawImage(source,(source.width-side)/2,(source.height-side)/2,side,side,0,0,canvas.width,canvas.height);
+   if(cover)c.drawImage(source,0,0,canvas.width,canvas.height);
+   else c.drawImage(source,(source.width-side)/2,(source.height-side)/2,side,side,0,0,canvas.width,canvas.height);
    for(const quality of [.84,.7,.55,.42]){
     const base64=canvas.toDataURL('image/jpeg',quality).split(',')[1];
     if(base64&&base64.length<=200*1024)return base64;
@@ -92,18 +105,19 @@ const employeeUI=(()=>{
     if(raw.password!==raw.confirm){err.textContent=L('The passwords don’t match.','كلمتا المرور غير متطابقتين.');f.elements.confirm.focus();return}
     await api('action',{module:'employees',action:'set-password',data:{id,password:raw.password}});
     f.reset();
-   }else if(action==='photo'){
+   }else if(action==='photo'||action==='cover'){
+    const cover=action==='cover',endpoint=cover?'event-cover':'employee-photo';
     if(submitter?.value==='remove'){
-     if(!confirm(L('Remove this employee’s profile photo?','هل تريد إزالة الصورة الشخصية لهذا الموظف؟')))return;
-     await api('employee-photo',{id,remove:true});
+     if(!confirm(cover?L('Remove this event cover?','هل تريد إزالة غلاف هذه الفعالية؟'):L('Remove this employee’s profile photo?','هل تريد إزالة الصورة الشخصية لهذا الموظف؟')))return;
+     await api(endpoint,{id,remove:true});
     }else{
-     let base64;try{base64=await raster(raw.photo)}catch{err.textContent=L('Choose a valid JPG, JPEG or PNG photo under 8 MB and 25 megapixels.','اختر صورة JPG أو JPEG أو PNG صالحة تقل عن ٨ ميغابايت و٢٥ ميغابكسل.');return}
-     await api('employee-photo',{id,mime:'image/jpeg',base64});
+     let base64;try{base64=await raster(raw.photo,cover)}catch{err.textContent=L('Choose a valid JPG, JPEG or PNG photo under 8 MB and 25 megapixels.','اختر صورة JPG أو JPEG أو PNG صالحة تقل عن ٨ ميغابايت و٢٥ ميغابكسل.');return}
+     await api(endpoint,{id,mime:'image/jpeg',base64});
     }
    }
    await refresh(); if(modal.open)modal.close(); draw(); flash(L('Changes saved.','تم حفظ التغييرات.'));
   }catch(e){err.textContent=L(errMsg(e),'تعذر حفظ التغييرات. راجع البيانات والصلاحيات وحاول مرة أخرى.')}
   finally{for(const b of buttons)busy(b,false)}
  }
- return {name,avatar,editor,profile,photo,password,submit};
+ return {name,avatar,editor,profile,photo,cover,password,submit};
 })();
