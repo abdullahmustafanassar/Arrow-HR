@@ -1,3 +1,27 @@
+export function interviewInstant(date,time,timezone,fail){
+ if(typeof time!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))fail('Use a valid interview time.',422);
+ if(typeof timezone!=='string'||timezone.length>70||!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z_+-]+[0-9]*)+)$/.test(timezone))fail('Use a valid time zone such as Africa/Cairo.',422);
+ let wall,offset;
+ try{
+  wall=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  offset=new Intl.DateTimeFormat('en',{timeZone:timezone,timeZoneName:'shortOffset'});
+ }catch{fail('Use a valid time zone such as Africa/Cairo.',422);}
+ const desired=date+'T'+time, plain=Date.parse(desired+'Z');
+ if(!Number.isFinite(plain))fail('Use a valid interview date.',422);
+ const offsets=new Set();
+ for(const stamp of [plain-129600000,plain,plain+129600000]){
+  const label=offset.formatToParts(stamp).find(p=>p.type==='timeZoneName').value;
+  if(label==='GMT')offsets.add(0);
+  const m=/^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(label);
+  if(m)offsets.add((m[1]==='+'?1:-1)*(60*Number(m[2])+Number(m[3]||0))*60000);
+ }
+ const matching=[...offsets].map(ms=>plain-ms).filter(stamp=>{
+  const p=Object.fromEntries(wall.formatToParts(stamp).map(x=>[x.type,x.value]));
+  return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute===desired;
+ });
+ if(matching.length!==1)fail('This time is skipped or repeated by a clock change. Choose another time.',422);
+ return matching[0];
+}
 export const workforceModules=['recruiting','expenses','benefits','relations','performance','succession','engagement'];
 export function mayReadWorkforce(u,r,teamUser){
  if(['recruiting','succession'].includes(r.module))return u.role==='admin';
@@ -26,6 +50,33 @@ export function buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
     const title=required(d.title,100),email=em(d.email);
     if(one("SELECT id FROM records WHERE tenant=? AND module=? AND json_extract(data,'$.requisitionId')=? AND json_extract(data,'$.email')=? LIMIT 1",u.tenant,m,role.id,email))fail('This candidate is already in this requisition.',409);
     return own(title,'applied',{kind:'candidate',requisitionId:role.id,requisitionTitle:role.title,email});
+   }
+   if(['schedule-interview','reschedule-interview','cancel-interview'].includes(a)){
+    const candidate=find(u,m,d.id),data=JSON.parse(candidate.data);
+    if(data.kind!=='candidate'||candidate.status!=='interviewing')fail('Only candidates in the interview stage can be scheduled.',409);
+    const prior=data.interview??null, history=data.interviewHistory??[];
+    const revision=prior?.revision??0;
+    if((typeof d.revision!=='number'&&typeof d.revision!=='string')||!/^(?:0|[1-9][0-9]?)$/.test(String(d.revision))||Number(d.revision)!==revision)
+     fail('The interview has changed. Reload the record before trying again.',409);
+    if(history.length>=20)fail('The interview schedule has reached its change limit.',409);
+    const timeNow=Date.now(),changedAt=new Date(timeNow).toISOString();
+    const upcoming=prior?.state==='scheduled'&&Date.parse(prior.startsAt)>timeNow;
+    let next;
+    if(a==='cancel-interview'){
+     if(!upcoming)fail('There is no upcoming interview to cancel.',409);
+     next={...prior,state:'cancelled',revision:revision+1,changedAt,changedBy:u.id};
+    }else{
+     if(a==='reschedule-interview'&&!upcoming)fail('There is no upcoming interview to reschedule.',409);
+     if(a==='schedule-interview'&&upcoming)fail('Reschedule the existing interview instead.',409);
+     const date=dt(d.date),time=d.time,timezone=d.timezone;
+     const stamp=interviewInstant(date,time,timezone,fail);
+     if(stamp<=timeNow||stamp>timeNow+180*86400000)fail('Choose an interview in the next 180 days.',422);
+     const startsAt=new Date(stamp).toISOString();
+     if(upcoming&&prior.startsAt===startsAt&&prior.timezone===timezone)fail('Choose a different interview time.',409);
+     if(history.length>=19)fail('The interview schedule has reached its change limit.',409);
+     next={state:'scheduled',date,time,timezone,startsAt,revision:revision+1,changedAt,changedBy:u.id};
+    }
+    return change(u,candidate,candidate.status,{...data,interview:next,interviewHistory:[...history,{action:a,...next}]});
    }
    if(a==='submit-scorecard'){
     const candidate=find(u,m,d.id),data=JSON.parse(candidate.data);

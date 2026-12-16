@@ -51,7 +51,28 @@ const workforceUI=(()=>{
     const cards=r.data.scorecards??[];
     const completed=cards.map((c,i)=>'<div><strong>'+esc(L('Scorecard','بطاقة تقييم'))+' '+(i+1)+'</strong> · '+esc(c.submittedOn)+'<p>'+metrics.map(([k,en,ar])=>esc(L(en,ar))+': '+esc(String(c[k]))+'/5').join(' · ')+'</p>'+(c.notes?'<p>'+esc(c.notes)+'</p>':'')+'</div>').join('');
     const fields=metrics.map(([k,en,ar])=>'<label>'+esc(L(en,ar))+'<select name="'+k+'" required><option value="">'+esc(L('Choose 1–5','اختر ١–٥'))+'</option>'+[1,2,3,4,5].map(n=>'<option value="'+n+'">'+n+'</option>').join('')+'</select></label>').join('');
-    return completed+(isAdmin&&r.status==='interviewing'&&cards.length<3?recordForm(r,'submit-scorecard','id',fields+'<label>'+esc(L('Interview notes (optional)','ملاحظات المقابلة (اختياري)'))+'<textarea name="description" maxlength="450"></textarea></label>',L('Submit interview scorecard','إرسال تقييم المقابلة')):'');
+    const saved=r.data.interview, history=r.data.interviewHistory??[];
+    const upcoming=saved?.state==='scheduled'&&Date.parse(saved.startsAt)>Date.now();
+    const interviewLabels={
+     'schedule-interview':L('Scheduled','تمت الجدولة'),
+     'reschedule-interview':L('Rescheduled','تم تعديل الموعد'),
+     'cancel-interview':L('Cancelled','تم الإلغاء')
+    };
+    const slot=s=>'<bdi>'+esc(s.date)+' '+esc(s.time)+' · '+esc(s.timezone)+'</bdi>';
+    const revision='<input type="hidden" name="revision" value="'+esc(String(saved?.revision??0))+'">';
+    const active=isAdmin&&r.status==='interviewing';
+    const scheduleFields=revision+
+     '<label>'+esc(L('Interview date','تاريخ المقابلة'))+'<input name="date" type="date" required value="'+esc(upcoming?saved.date:'')+'"></label>'+
+     '<label>'+esc(L('Interview time','وقت المقابلة'))+'<input name="time" type="time" required value="'+esc(upcoming?saved.time:'')+'"></label>'+
+     '<label>'+esc(L('Time zone (e.g. Africa/Cairo)','المنطقة الزمنية (مثل Africa/Cairo)'))+'<input name="timezone" dir="ltr" required maxlength="70" value="'+esc(saved?.timezone??'Africa/Cairo')+'"></label>';
+    const schedulePanel=(saved||active?'<section class="interview-plan"><h4>'+esc(L('Interview schedule','موعد المقابلة'))+'</h4>'+
+     (saved?'<p>'+esc(saved.state==='cancelled'?L('Cancelled','تم الإلغاء'):upcoming&&active?L('Upcoming','قادم'):L('Last recorded time','آخر موعد مسجل'))+' · '+slot(saved)+'</p>':'')+
+     (active?'<p>'+esc(L('Internal record only. No invitation is sent.','سجل داخلي فقط. لا يتم إرسال دعوة.'))+'</p>':'')+
+     (active&&history.length<19?recordForm(r,upcoming?'reschedule-interview':'schedule-interview','id',scheduleFields,upcoming?L('Reschedule interview','تعديل موعد المقابلة'):L('Schedule interview','جدولة المقابلة')):'')+
+     (active&&upcoming&&history.length<20?recordForm(r,'cancel-interview','id',revision+'<label><input type="checkbox" required> '+esc(L('Confirm cancellation','تأكيد إلغاء الموعد'))+'</label>',L('Cancel interview','إلغاء المقابلة')):'')+
+     (history.length?'<details><summary>'+esc(L('Schedule history','سجل المواعيد'))+'</summary><ul>'+[...history].reverse().map(h=>'<li>'+esc(interviewLabels[h.action]||h.action)+' · '+slot(h)+'</li>').join('')+'</ul></details>':'')+
+     '</section>':'');
+    return schedulePanel+completed+(isAdmin&&r.status==='interviewing'&&cards.length<3?recordForm(r,'submit-scorecard','id',fields+'<label>'+esc(L('Interview notes (optional)','ملاحظات المقابلة (اختياري)'))+'<textarea name="description" maxlength="450"></textarea></label>',L('Submit interview scorecard','إرسال تقييم المقابلة')):'');
    }
    if(m==='performance'){
     if(r.data.kind==='goal'){
