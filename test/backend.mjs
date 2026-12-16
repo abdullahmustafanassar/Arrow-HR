@@ -59,6 +59,51 @@ try{
  assert.equal(trial.status,201);assert.equal(trial.data.records.employees.length,1);assert.equal(trial.data.records.payroll.length,0);
  assert.equal((await action(jan,'employees','update',{id:'E003',title:'Cross tenant attempt'})).status,404);
  assert.equal((await action(jan,'attendance','revoke-device',{id:device.id})).status,404);
+ const workday=new Date(Date.now()+5*86400000);
+ while(workday.getUTCDay()>=5)workday.setUTCDate(workday.getUTCDate()+1);
+ const shiftDate=workday.toISOString().slice(0,10), dayAfter=new Date(+workday+86400000).toISOString().slice(0,10);
+ const shiftPath='/api/shifts', window=shiftPath+'?start='+shiftDate+'&end='+dayAfter;
+ const shift={action:'assign',employeeId:'E003',date:shiftDate,startTime:'22:00',endTime:'06:00',overnight:true};
+ const stateBefore=(await admin('/api/state')).data.records;
+ assert.equal((await client()(window)).status,401);
+ assert.equal((await client()(shiftPath,shift)).status,401);
+ assert.equal((await emp(shiftPath,shift)).status,403);assert.equal((await man(shiftPath,shift)).status,403);
+ assert.equal((await jan(shiftPath,shift)).status,404);
+ assert.equal((await admin(shiftPath,{...shift,overnight:false})).status,422);
+ const added=await admin(shiftPath,shift);assert.equal(added.status,201);
+ assert.equal((await admin(shiftPath,{...shift,date:dayAfter,startTime:'05:59',endTime:'07:00',overnight:false})).status,409);
+ let r=await admin(shiftPath,{...shift,date:dayAfter,startTime:'06:00',endTime:'07:00',overnight:false});assert.equal(r.status,201);
+ assert.equal((await jan(shiftPath,{action:'cancel',id:added.data.id})).status,404);
+ const unrelated=await admin(shiftPath,{...shift,employeeId:'E004'});assert.equal(unrelated.status,201);
+ for(const c of [emp,man]){
+  const list=(await c(window)).data;
+  assert.deepEqual(list.items.map(row=>row.id),[added.data.id,r.data.id]);
+  assert.equal(list.items[0].overnight,true);assert.equal(list.items[0].endTime,'06:00');
+  assert.equal(list.items[0].canCancel,false);assert.equal(list.canAssign,false);
+ }
+ assert.equal((await jan(window)).data.items.length,0);
+ assert.equal((await admin('/api/state')).data.records.audit.filter(x=>x.status==='shifts'&&x.data.target===added.data.id).length,1);
+ assert.deepEqual((await admin('/api/state')).data.records.payroll,stateBefore.payroll);
+ assert.deepEqual((await admin('/api/state')).data.records.attendance,stateBefore.attendance);
+ const leaveOnShift=await action(emp,'leave','request',{title:'Shift conflict fixture',start:shiftDate,end:shiftDate});
+ const leaveId=leaveOnShift.data.records.leave.find(x=>x.title==='Shift conflict fixture').id;
+ assert.equal((await action(man,'leave','approve',{id:leaveId})).status,409);
+ assert.equal((await admin(shiftPath,{action:'cancel',id:added.data.id})).status,200);
+ assert.equal((await admin(shiftPath,{action:'cancel',id:added.data.id})).status,409);
+ assert.equal((await action(man,'leave','approve',{id:leaveId})).status,200);
+ assert.equal((await admin(shiftPath,shift)).status,409);
+ assert.equal((await emp(window)).data.items[0].cancelled,true);
+ assert.equal((await admin(window+'&cursor=invalid')).status,400);
+ for(let i=0;i<24;i++){
+  const t=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+  assert.equal((await admin(shiftPath,{...shift,employeeId:'E005',date:shiftDate,startTime:t(480+i*15),endTime:t(495+i*15),overnight:false})).status,201);
+ }
+ const firstPage=(await admin(window)).data;
+ assert.equal(firstPage.items.length,25);assert.ok(firstPage.nextCursor);
+ const secondPage=window+'&cursor='+encodeURIComponent(firstPage.nextCursor);
+ assert.equal((await admin(secondPage)).data.items.length,2);
+ assert.equal((await man(secondPage)).status,400);
+ assert.equal((await client('https://cross-origin.example')(shiftPath,shift)).status,403);
  const fixture='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cQ1QAAAAASUVORK5CYII=';
  const coverEvent=(await action(admin,'events','create',{title:'Synthetic event cover test'})).data.records.events.find(x=>x.title==='Synthetic event cover test');
  const coverURL='/api/event-cover?id='+coverEvent.id;

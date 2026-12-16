@@ -114,6 +114,7 @@ export default {
   if(path==='/api/demo-request'||path.startsWith('/api/demo-requests'))
    return env.HR_PILOT.getByName('isolated-demo-inbox-v1').fetch(request);
   if(path.startsWith('/api/workspace-preview/'))return apiError(404,'Not found.');
+  if(path==='/api/shifts'&&url.origin!=='https://hr.arrowsolutions-eg.com')return apiError(404,'Not found.');
   if((path==='/api/employee-documents'||path.startsWith('/api/employee-documents/'))&&!fixtureHost(env,url.hostname)&&!hostedDocumentHost(env,url))return apiError(404,'Not found.');
   if(path.startsWith('/api/')){
    const len=Number(request.headers.get('Content-Length'));

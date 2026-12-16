@@ -1,3 +1,4 @@
+import {shiftSchema,makeShiftSchedule} from './shift-schedule.mjs';
 import {learningSchema,makeLearning,isLearningAction} from './learning.mjs';
 import {analyticsSchema,workforceAnalytics} from './workforce-analytics.mjs';
 import {workspaceSwitchPreview} from './workspace-switch-preview.mjs';
@@ -40,7 +41,7 @@ ${entityAccessSchema}
 ${attributionSchema}
 CREATE TABLE IF NOT EXISTS attempts(k TEXT PRIMARY KEY,hits INTEGER,until INTEGER);
 CREATE TABLE IF NOT EXISTS devices(tenant TEXT REFERENCES workspaces(id),id TEXT,owner TEXT REFERENCES users(id),digest TEXT,label TEXT,status TEXT,created TEXT,updated TEXT,PRIMARY KEY(tenant,id),UNIQUE(tenant,owner,digest));`);
-db.exec(analyticsSchema+employeeDirectorySchema+registerSchema+workspaceAccessSchema+(learningPilot?learningSchema:'')+(documentsBucket?documentSchema:''));
+db.exec(shiftSchema+analyticsSchema+employeeDirectorySchema+registerSchema+workspaceAccessSchema+(learningPilot?learningSchema:'')+(documentsBucket?documentSchema:''));
 const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p);
 const tx=transaction;
 let switcher;
@@ -92,6 +93,7 @@ const enterpriseWorkflows=makeEnterpriseWorkflows({all,one,run,fail,access,txt,n
 function map(r){return {id:r.id,title:r.title,status:r.status,data:JSON.parse(r.data),createdAt:r.created,updatedAt:r.updated};}
 const directoryShell=(u,w,req)=>({directoryOnly:true,...(switcher?{workspaceSwitchPreview:true}:{}),user:user(u),workspace:org(w,u),entityAccess:legalEntityAccess.capabilities(u,w),documentPilot:!!req&&documentPilot.canUse(req,u,w),documentMimeFixture:documentsMimeFixture,documentHosted:documentsHosted,records:{}});
 const employeeDirectory=makeEmployeeDirectory({all,fail,sign,equal,map,profiles});
+const shifts=makeShiftSchedule({all,one,run,access,dt,txt,fail,id,now,localDay,sign,equal});
 const workforceRegister=makeWorkforceRegister({all,fail,sign,equal,dt,map});
 function state(u,w,req){
  const profileInfo=profiles.metadata(u);
@@ -256,6 +258,7 @@ function leave(u,a,d,s){
  if(!['approve','reject'].includes(a))fail('Unsupported leave action.');
  access(u,'admin','manager');if(r.owner===u.id||!teamUser(u,r.owner))fail('A separate authorized approver is required.',403);
  const x=JSON.parse(r.data);
+ if(a==='approve')shifts.checkLeaveApproval(u,r.owner,x.start,x.end);
  if(a==='approve'&&x.type.toLowerCase().includes('annual')){
   const year=x.start.slice(0,4);
   const used=one("SELECT coalesce(sum(json_extract(data,'$.days')),0) AS n FROM records WHERE tenant=? AND module='leave' AND owner=? AND status='approved' AND substr(json_extract(data,'$.start'),1,4)=? AND lower(json_extract(data,'$.type')) LIKE '%annual%'",u.tenant,r.owner,year).n;
@@ -508,6 +511,10 @@ async function api(req,res,path){
    const search=new URL(req.url,expectedOrigin(req)).searchParams;
    return json(res,200,path==='/api/workflow-tasks'?enterpriseWorkflows.list(u,search):enterpriseWorkflows.listAssignees(u,search));
   }
+  if(path==='/api/shifts'){
+   if(!u)fail('Sign in to continue.',401);
+   return json(res,200,shifts.list(u,w,new URL(req.url,expectedOrigin(req)).searchParams));
+  }
   if(path==='/api/workforce-analytics'){
    const query=new URL(req.url,expectedOrigin(req)).searchParams;
    const result=workforceAnalytics({u,query,dt,all,one,today:u?localDay(JSON.parse(w.settings).timezone):null,fail});
@@ -536,6 +543,19 @@ async function api(req,res,path){
  }
  if(req.method!=='POST')fail('Method not allowed.',405);
  if(req.headers.origin!==expectedOrigin(req))fail('Only same-origin requests are accepted.',403);
+ if(path==='/api/shifts'){
+  if(!u)fail('Sign in to continue.',401);
+  access(u,'admin');
+  const d=await body(req,8192),[current,workspace]=getSession(req);
+  if(!current||current.id!==u.id||current.tenant!==u.tenant)fail('Sign in to continue.',401);
+  rate(req,'shift-write',90);
+  const shiftId=tx(()=>{
+   const x=shifts.act(current,workspace,d);
+   run('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',current.tenant,id(),current.id,'shifts',d.action,x,now());
+   return x;
+  });
+  return json(res,d.action==='assign'?201:200,{id:shiftId});
+ }
  if(path==='/api/event-cover'||path==='/api/blog-cover'){
   const blog=path==='/api/blog-cover',coverModule=blog?'blog':'events',table=blog?'blog_covers':'event_covers',column=blog?'article_id':'event_id';
   if(!u)fail('Sign in to continue.',401);
