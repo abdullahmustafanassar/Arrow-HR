@@ -77,12 +77,21 @@ export function buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
    return transition(u,m,a,d,{'review-case':rule(['submitted'],'in-review'),'resolve-case':rule(['in-review'],'resolved'),'withdraw-case':rule(['submitted'],'withdrawn',owner)});
   }
   if(m==='performance'){
-   if(a==='assign-review'){
+   if(a==='assign-review'||a==='assign-goal'){
     access(u,'admin','manager');
     const person=find(u,'employees',d.employeeId);
     if(!team(u,person.id))notFound();
     const employee=one('SELECT id FROM users WHERE tenant=? AND employee_id=?',u.tenant,person.id);
     if(!employee||employee.id===u.id)fail('Choose another employee with a portal login.',409);
+    if(a==='assign-goal'){
+     const due=dt(d.due),title=required(d.title,100);
+     if(person.status!=='active'||one('SELECT 1 FROM account_disables WHERE tenant=? AND user_id=?',u.tenant,employee.id))fail('Choose an active employee.',409);
+     if(due<localDay(settings.timezone))fail('Choose a current or future due date.');
+     if(one("SELECT count(*) AS n FROM records WHERE tenant=? AND module='performance' AND status IN ('goal-open','goal-complete')",u.tenant).n>=250||
+        one("SELECT count(*) AS n FROM records WHERE module='performance' AND status IN ('goal-open','goal-complete')").n>=2500)
+      fail('The pilot goal record limit has been reached.',409);
+     return add(u.tenant,m,employee.id,title,'goal-open',{kind:'goal',employee:person.title,due,progress:0});
+    }
     const cycle=required(d.title,100),deadline=dt(d.due);
     if(one("SELECT id FROM records WHERE tenant=? AND module=? AND owner=? AND title=? AND status IN ('review-assigned','self-submitted') LIMIT 1",u.tenant,m,employee.id,cycle))fail('An open review already exists for this cycle.',409);
     return add(u.tenant,m,employee.id,cycle,'review-assigned',{kind:'review',employee:person.title,due:deadline,description:optional(d.description,450)});
@@ -90,6 +99,11 @@ export function buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
    const review=find(u,m,d.id);
    if(!mayReadWorkforce(u,review,teamUser))notFound();
    const data=JSON.parse(review.data),isSubject=owner(u,review);
+   if(a==='goal-progress'&&data.kind==='goal'&&review.status==='goal-open'&&isSubject){
+    const progress=typeof d.progress==='number'?d.progress:/^(?:0|[1-9][0-9]{0,2})$/.test(d.progress??'')?Number(d.progress):NaN;
+    if(!Number.isInteger(progress)||progress<0||progress>100)fail('Enter a whole percentage from 0 to 100.');
+    return change(u,review,progress===100?'goal-complete':'goal-open',{...data,progress,progressNote:optional(d.description,450)});
+   }
    if(a==='self-review'&&review.status==='review-assigned'&&isSubject)return change(u,review,'self-submitted',{...data,selfAssessment:required(d.description,900)});
    if(a==='finalize-review'&&review.status==='self-submitted'&&!isSubject&&(admin(u)||teamUser(u,review.owner)))return change(u,review,'review-complete',{...data,managerAssessment:required(d.description,900)});
    fail('This review transition is not permitted.',409);
