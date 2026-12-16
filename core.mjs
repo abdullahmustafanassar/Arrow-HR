@@ -327,6 +327,23 @@ function action(req,res,u,w,m,a,d,passwordDigest){
  else if(m==='workflow')x=enterpriseWorkflows.act(u,a,d);
  else if(m==='organisation')x=organisation.act(u,a,d);
  else if(m==='workspace-access')x=workspaceAccess.act(u,a,d);
+ else if(m==='employees'&&a==='offboard-access'){
+  access(u,'admin');
+  if(d.confirm!==true)fail('Confirm the immediate access cutoff.',409);
+  const employee=find(u,'employees',d.id);
+  if(employee.status==='archived')fail('Employee is already archived.',409);
+  const linked=all('SELECT id FROM users WHERE tenant=? AND employee_id=? LIMIT 2',u.tenant,employee.id);
+  if(linked.length!==1)fail('Select an employee with one linked login.',409);
+  const target=accounts.act(u,'deactivate',{id:linked[0].id});
+  legalEntityAccess.retireForAccount(u,target);
+  workspaceAccess.retire(u,target);
+  run("UPDATE devices SET status='revoked',updated=? WHERE tenant=? AND owner=? AND status!='revoked'",now(),u.tenant,target);
+  x=add(u.tenant,'lifecycle',null,'Offboarding: access revoked','completed',{
+   employee:employee.title,employeeId:employee.id,stage:'Offboarding',
+   notes:'Login, sessions, scoped access and browser approvals were revoked. Review duties, devices and final settlement separately.'
+  });
+  m='lifecycle';
+ }
  else if(m==='users'){
   x=accounts.act(u,a,d);
   if(a==='deactivate'||a==='set-role'){legalEntityAccess.retireForAccount(u,x);workspaceAccess.retire(u,x);}
