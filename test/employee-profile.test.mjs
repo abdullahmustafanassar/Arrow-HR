@@ -32,7 +32,7 @@ test('profile, photos and remembered sessions respect role and tenant boundaries
   assert.equal((await update(admin,{id:'E003',instagram:'https://user@instagram.com/example'}))[0],400);
   assert.equal((await update(admin,{id:'E003',mobile:'555'}))[0],400);
   const photo='/api/employee-photo',id='E003';
-  for(const [mime,name] of [['image/jpeg','JPEG'],['image/png','PNG'],['image/webp','WEBP']]){
+  for(const [mime,name] of [['image/jpeg','JPEG'],['image/png','PNG']]){
    const up=await admin(photo,{id,mime,base64:fixtures[name]});
    assert.equal(up[0],200,JSON.stringify(up[1].error));assert.equal(profile(up).hasPhoto,true);
    assert.ok(!JSON.stringify(up[1]).includes(fixtures[name]));
@@ -46,11 +46,8 @@ test('profile, photos and remembered sessions respect role and tenant boundaries
   const jpegIcc=Buffer.concat([originalJpeg.subarray(0,2),jpegMarker,payload,originalJpeg.subarray(2)]);
   assert.equal((await admin(photo,{id,mime:'image/jpeg',base64:jpegIcc.toString('base64')}))[0],200);
   assert.deepEqual((await employee(photo+'?id='+id))[1],originalJpeg);
-  const originalWebp=Buffer.from(fixtures.WEBP,'base64'), riffHeader=Buffer.from(originalWebp.subarray(0,12));
-  const iccChunk=Buffer.alloc(12);iccChunk.write('ICCP');iccChunk.writeUInt32LE(4,4);iccChunk.write('TEST',8);
-  const webpIcc=Buffer.concat([riffHeader,iccChunk,originalWebp.subarray(12)]);webpIcc.writeUInt32LE(webpIcc.length-8,4);
-  assert.equal((await admin(photo,{id,mime:'image/webp',base64:webpIcc.toString('base64')}))[0],200);
-  assert.deepEqual((await employee(photo+'?id='+id))[1],originalWebp);
+  assert.equal((await admin(photo,{id,mime:'image/webp',base64:fixtures.WEBP}))[0],422);
+  assert.equal((await admin(photo,{id,mime:'image/jpeg',base64:fixtures.PNG}))[0],422);
   assert.equal((await manager(photo+'?id=E003'))[0],200);
   assert.equal((await manager(photo+'?id=E001'))[0],404);
   assert.equal((await anon(photo+'?id=E003'))[0],401);
