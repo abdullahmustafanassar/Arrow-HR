@@ -105,7 +105,7 @@ async function api(path,body){
  if(!response.ok)throw Object.assign(new Error(out.error||L('The workspace could not complete that request.','تعذر إتمام الطلب.')),{status:response.status});
  return out;
 }
-const directoryShell=s=>({directoryOnly:true,workspaceSwitchPreview:s.workspaceSwitchPreview,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,documentPilot:s.documentPilot,records:{}});
+const directoryShell=s=>({directoryOnly:true,workspaceSwitchPreview:s.workspaceSwitchPreview,user:s.user,workspace:s.workspace,entityAccess:s.entityAccess,documentPilot:s.documentPilot,documentMimeFixture:s.documentMimeFixture,documentHosted:s.documentHosted,records:{}});
 const entityVisible=m=>admin()||({entities:state?.entityAccess?.canViewEntities,positions:state?.entityAccess?.canViewPositions,assignments:state?.entityAccess?.canViewAssignments})[m]===true;
 async function setEntityCapability(s){if(s?.user?.role==='manager'&&typeof s.entityAccess?.canViewEntities!=='boolean'){try{s.entityAccess=await api('legal-entity-access?limit=1')}catch{s.entityAccess=null}}return s}
 async function refresh(target=module){const directory=lightweight(target),s=await setEntityCapability(await api(directory?'session':'state'));state=!s?.user?null:directory?directoryShell(s):s}
