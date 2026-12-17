@@ -1,0 +1,97 @@
+/* Synthetic, in-memory local verification. Run with PLAYWRIGHT_CORE and CHROME_BIN if needed. */
+'use strict';
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {chromium}=require(process.env.PLAYWRIGHT_CORE||'playwright-core');
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==','base64');
+const proc=spawn(process.execPath,['server.mjs'],{env:{...process.env,ARROW_HR_ORIGIN:'',ARROW_HR_BIND:'127.0.0.1',ARROW_HR_DEMO:'1',ARROW_HR_DB:':memory:',ARROW_HR_DEMO_DB:':memory:',ARROW_HR_DOCUMENTS_FIXTURE:'1',PORT:'0'},stdio:['ignore','pipe','inherit']});
+const documentPath='/api/employee-documents';
+(async()=>{
+ const origin='http://127.0.0.1:'+await new Promise((resolve,reject)=>{proc.stdout.on('data',d=>{const m=d.toString().match(/listening on (\d+)/);if(m)resolve(m[1]);});proc.once('exit',code=>reject(new Error('server '+code)));});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',args:['--no-sandbox']});
+ let writes=0;
+ async function drop(page,items,selector='[data-upload-picker]'){
+  const data=await page.evaluateHandle(list=>{const transfer=new DataTransfer();for(const x of list)transfer.items.add(new File([new Uint8Array(x.bytes)],x.name,{type:x.type}));return transfer;},items.map(x=>({...x,bytes:Array.from(x.bytes)})));
+  await page.locator(selector).dispatchEvent('drop',{dataTransfer:data});
+  await data.dispose();
+ }
+ try{
+  const errors=[];
+  const page=await browser.newPage({viewport:{width:1120,height:850}});
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(r.method()==='POST'&&r.url().includes(documentPath))writes++;});
+  await page.goto(origin+'/portal/?module=documents');
+  await page.getByRole('button',{name:'Sign in to demo'}).click();
+  await page.locator('[data-enhanced=true]').waitFor();
+  const fixtureResponse=await page.request.get(origin+documentPath+'/fixture');assert.equal(fixtureResponse.status(),200);
+  const pdf=await fixtureResponse.body();
+  await drop(page,[{name:'<b>sample.pdf',bytes:pdf,type:'application/pdf'}]);
+  await page.getByRole('button',{name:'Remove <b>sample.pdf',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-upload-list] b').count(),0);
+  assert.equal(writes,0);
+  await page.getByRole('button',{name:'Remove <b>sample.pdf',exact:true}).click();
+  assert.equal(await page.locator('[data-upload-list] li').count(),0);
+  await drop(page,[{name:'sample.pdf',bytes:pdf,type:'application/pdf'}]);
+  await page.getByRole('button',{name:'Upload document'}).click();
+  await page.getByRole('link',{name:'Download file'}).waitFor();
+  const url=await page.getByRole('link',{name:'Download file'}).getAttribute('href');
+  const obtained=await page.request.get(origin+url);
+  assert.equal(obtained.status(),200);assert.deepEqual(await obtained.body(),pdf);
+  page.once('dialog',d=>d.accept());
+  await page.getByRole('button',{name:'Delete file'}).click();
+  await page.getByText('No files uploaded yet.').waitFor();
+  assert.equal((await page.request.get(origin+url)).status(),404);
+  const imageDialog=async(module,endpoint,open,label,removeLabel)=>{
+   await page.goto(origin+'/portal/?module='+module);
+   await open();
+   await page.locator('dialog [data-enhanced=true]').waitFor();
+   await drop(page,[{name:'not-image.pdf',bytes:pdf,type:'application/pdf'}],'dialog [data-upload-picker]');
+   await page.getByText('Unsupported file type.').waitFor();
+   await page.locator('dialog input[type=file]').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});
+   await page.getByRole('button',{name:'Remove cover.png'}).waitFor();
+   let write=page.waitForResponse(r=>r.url().endsWith('/api/'+endpoint)&&r.request().method()==='POST');
+   await page.getByRole('button',{name:label,exact:true}).click();
+   const result=await write;assert.equal(result.status(),200);
+   const id=result.request().postDataJSON().id;
+   await page.locator('dialog').waitFor({state:'hidden'});
+   const url=origin+'/api/'+endpoint+'?id='+encodeURIComponent(id);
+   assert.equal((await page.request.get(url)).status(),200);
+   await open();
+   page.once('dialog',d=>d.accept());write=page.waitForResponse(r=>r.url().endsWith('/api/'+endpoint)&&r.request().method()==='POST');
+   await page.getByRole('button',{name:removeLabel,exact:true}).click();
+   assert.equal((await write).status(),200);
+   assert.equal((await page.request.get(url)).status(),404);
+   await page.locator('dialog').waitFor({state:'hidden'});
+  };
+  const cover=()=>page.getByRole('button',{name:'Manage cover',exact:true}).first().click();
+  await imageDialog('events','event-cover',cover,'Upload cover','Remove cover');
+  assert.equal((await page.evaluate(async()=>{const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({module:'blog',action:'create',data:{title:'Synthetic article',articleBody:'Local browser QA only.'}})});return r.status;})),200);
+  await imageDialog('blog','blog-cover',cover,'Upload cover','Remove cover');
+  await imageDialog('employees','employee-photo',async()=>{
+   await page.getByRole('button',{name:'View',exact:true}).first().click();
+   await page.getByRole('button',{name:'Manage photo',exact:true}).click();
+  },'Upload photo','Remove photo');
+  const ar=await browser.newPage({viewport:{width:390,height:820}});ar.on('pageerror',e=>errors.push(e.message));
+  await ar.goto(origin+'/portal/ar/?module=documents');
+  await ar.getByRole('button',{name:'الدخول إلى العرض التجريبي'}).click();
+  await ar.locator('[data-enhanced=true]').waitFor();
+  assert.equal(await ar.locator('html').getAttribute('dir'),'rtl');
+  await ar.getByText('أفلت الملفات هنا أو استخدم أداة اختيار الملفات أعلاه.').waitFor();
+  await ar.locator('#document-upload input[type=file]').setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:pdf});
+  await ar.getByRole('button',{name:'إزالة sample.pdf'}).waitFor();
+  assert.equal(await ar.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const fallback=await browser.newPage();
+  await fallback.route('**/vendor/dropzone-5.9.3.min.js',r=>r.abort());
+  await fallback.goto(origin+'/portal/?module=documents');
+  await fallback.getByRole('button',{name:'Sign in to demo'}).click();
+  await fallback.locator('#document-upload input[type=file]').setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:pdf});
+  assert.equal(await fallback.locator('[data-enhanced=true]').count(),0);
+  await fallback.getByRole('button',{name:'Upload document'}).click();
+  await fallback.getByRole('link',{name:'Download file'}).waitFor();
+  fallback.once('dialog',d=>d.accept());
+  await fallback.getByRole('button',{name:'Delete file'}).click();
+  await fallback.getByText('No files uploaded yet.').waitFor();
+  assert.deepEqual(errors,[]);
+  console.log('Chromium: English document drop/queue/remove/upload/exact download/cleanup ; employee, blog and event image chooser/upload/remove; no-library native fallback; Arabic RTL native chooser at 390 px passed.');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>proc.kill());

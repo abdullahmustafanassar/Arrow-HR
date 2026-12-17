@@ -147,3 +147,13 @@
 .event-cover{display:block;max-inline-size:100%;max-block-size:20rem;object-fit:contain;border-radius:.75rem;margin-block-end:1rem}
 
 .internal-article{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
+
+/* Shared private file picker. The native picker remains visible for keyboard/touch. */
+.upload-picker[data-enhanced]{border:1px dashed var(--border, currentColor);border-radius:.75rem;padding:1rem;min-inline-size:0}
+.upload-picker.dz-drag-hover{outline:2px solid currentColor;outline-offset:2px}
+.upload-picker input{max-inline-size:100%}
+.upload-picker [data-drop-hint]{font-size:.9rem;margin:.5rem 0 0}
+.upload-picker ul{list-style:none;padding:0;margin:.5rem 0}
+.upload-picker li{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-block:.35rem}
+.upload-picker bdi{overflow-wrap:anywhere;min-inline-size:0}
+.upload-picker [data-upload-status]{margin:.5rem 0 0}
