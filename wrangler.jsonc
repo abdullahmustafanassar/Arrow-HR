@@ -1,17 +1,23 @@
 {
-  "name": "arrow-hr-pilot",
-  "main": "cloudflare.mjs",
+  "name": "arrow-hr-dropzone-stage",
+  "main": "cloudflare.staging.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "html_handling": "none",
     "run_worker_first": true
+  },
+  "vars": {
+    "HR_DOCUMENTS_LIVE": "1",
+    "HR_STAGE_ACCESS_SHA256": "474e6375d5b0c07c76be69ead3557794ede2f8246d9323b1d920e70a95916184",
+    "HR_STAGE_ACCESS_UNTIL": "2026-12-19T15:04:45.309Z",
+    "HR_PILOT_INVITE_HASHES": "7b3bcd1cf5079ca8e125ffec20b21aeab9debc7ef9bec94a906136f678e00e3f,bbc7fa95a2fbbe75543ffa4307e4f843171c8e39e27736d3ab48b8fa2a663d96"
   },
   "durable_objects": {
     "bindings": [
@@ -29,22 +35,10 @@
       ]
     }
   ],
-  "account_id": "a611cee3e04e058554a5716d86943713",
-  "routes": [
-    {
-      "pattern": "hr.arrowsolutions-eg.com",
-      "custom_domain": true
-    }
-  ],
-  "keep_vars": true,
-  "vars": {
-    "HR_DOCUMENTS_LIVE": "1",
-    "HR_LEARNING_ENABLED": "1"
-  },
   "r2_buckets": [
     {
       "binding": "HR_DOCUMENTS_PRIVATE",
-      "bucket_name": "arrow-hr-employee-documents-eu",
+      "bucket_name": "arrow-hr-dropzone-stage-eu",
       "jurisdiction": "eu"
     }
   ]
