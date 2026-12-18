@@ -123,6 +123,33 @@ export function buildWorkforce({access,txt,dt,num,em,fail,add,change,find,one,lo
     if(one("SELECT id FROM records WHERE tenant=? AND module=? AND owner=? AND status IN ('requested','enrolled') AND json_extract(data,'$.planId')=? LIMIT 1",u.tenant,m,u.id,plan.id))fail('You already requested this benefit.',409);
     return own(plan.title,'requested',{kind:'enrollment',planId:plan.id,participant:u.name,effectiveOn:p.effectiveOn??p.start,eligibility:p.eligibility??'legacy',requestedOn:day});
    }
+   if(a==='request-benefit-change'){
+    const enrollment=find(u,m,d.enrollmentId), enrolled=JSON.parse(enrollment.data);
+    if(!owner(u,enrollment)||enrolled.kind!=='enrollment')notFound();
+    if(enrollment.status!=='enrolled'||!isActive(u.tenant,u.id))fail('Only active employees with an approved enrollment can request a change.',409);
+    const event=required(d.event,30);
+    if(!['household-change','coverage-change','other'].includes(event))fail('Select a change category.');
+    const eventOn=dt(d.eventOn), day=localDay(settings.timezone);
+    if(eventOn>day||eventOn<enrolled.effectiveOn||Date.parse(day)-Date.parse(eventOn)>30*86400000)
+     fail('Choose a date during the active enrollment and within the past 30 days.',422);
+    const prior=one("SELECT count(*) AS total,coalesce(sum(status='change-requested'),0) AS pending FROM records WHERE tenant=? AND module='benefits' AND owner=? AND json_extract(data,'$.enrollmentId')=?",u.tenant,u.id,enrollment.id);
+    if(prior.pending)fail('A change for this enrollment is already pending.',409);
+    if(prior.total>=12)fail('This enrollment reached its change request limit. Contact HR.',409);
+    return own(enrollment.title,'change-requested',{kind:'benefit-change',enrollmentId:enrollment.id,event,eventOn,requestedOn:day,participant:u.name});
+   }
+   if(['approve-benefit-change','decline-benefit-change','withdraw-benefit-change'].includes(a)){
+    const request=find(u,m,d.id), data=JSON.parse(request.data);
+    if(data.kind!=='benefit-change'||!mayReadWorkforce(u,request,teamUser))notFound();
+    const withdraw=a==='withdraw-benefit-change', approve=a==='approve-benefit-change';
+    if(request.status!=='change-requested'||(withdraw?!owner(u,request):!admin(u)||owner(u,request)))
+     fail('This transition is not permitted.',409);
+    if(approve){
+     const enrollment=find(u,m,data.enrollmentId);
+     if(enrollment.owner!==request.owner||enrollment.status!=='enrolled'||!isActive(u.tenant,request.owner))
+      fail('The employee is no longer eligible for this change.',409);
+    }
+    return change(u,request,withdraw?'change-withdrawn':approve?'change-approved':'change-declined',{...data,decidedOn:localDay(settings.timezone)});
+   }
    if(a==='enroll'){
     const r=find(u,m,d.id);
     if(!mayReadWorkforce(u,r,teamUser))notFound();
