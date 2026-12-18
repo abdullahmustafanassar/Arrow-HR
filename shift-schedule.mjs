@@ -34,12 +34,13 @@ export function makeShiftSchedule({all,one,run,access,dt,txt,fail,id,now,localDa
  const out=(r,canManage,stamp)=>({id:r.id,employeeId:r.employee_id,employee:r.employee, date:r.start_date,
   startTime:r.start_time,endTime:r.end_time,overnight:!!r.overnight,cancelled:!!r.cancelled_at,
   canCancel:canManage&&!r.cancelled_at&&r.starts_at>stamp});
- const keySig=(u,start,end,raw)=>sign(JSON.stringify(['shift-window',u.tenant,u.id,u.role,start,end,raw]));
+ const keySig=(u,start,end,raw)=>sign(JSON.stringify(['shift-window-overlap-v2',u.tenant,u.id,u.role,start,end,raw]));
  function list(u,settings,query){
   const stamp=Date.parse(now()),today=localDay(tz,stamp);
   const start=dt(query.get('start')??today),end=dt(query.get('end')??nextDay(start,6));
   if(end<start||Date.parse(end)-Date.parse(start)>30*dayMs)fail('Choose a date range of one to 31 days.');
-  const f=["s.tenant=?","s.start_date BETWEEN ? AND ?"], p=[u.tenant,start,end];
+  // A shift spans at most one local midnight. Keep the indexed start-date scan bounded.
+  const f=["s.tenant=?","s.start_date BETWEEN ? AND ?","s.last_day>=?"], p=[u.tenant,nextDay(start,-1),end,start];
   if(u.role==='manager'){f.push("(s.employee_id=? OR (e.status='active' AND json_extract(e.data,'$.managerId')=?))");p.push(u.employee_id??'',u.id);}
   else if(u.role!=='admin'){f.push('s.employee_id=?');p.push(u.employee_id??'');}
   const cursor=query.get('cursor');

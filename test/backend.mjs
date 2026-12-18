@@ -74,6 +74,14 @@ try{
  assert.equal((await admin(shiftPath,{...shift,date:dayAfter,startTime:'05:59',endTime:'07:00',overnight:false})).status,409);
  let r=await admin(shiftPath,{...shift,date:dayAfter,startTime:'06:00',endTime:'07:00',overnight:false});assert.equal(r.status,201);
  assert.equal((await jan(shiftPath,{action:'cancel',id:added.data.id})).status,404);
+ const followingDay=shiftPath+'?start='+dayAfter+'&end='+dayAfter;
+ const followingIds=async c=>(await c(followingDay)).data.items.map(row=>row.id);
+ for(const c of [emp,man])assert.deepEqual(await followingIds(c),[added.data.id,r.data.id]);
+ assert.deepEqual(await followingIds(jan),[]);
+ const midnight=await admin(shiftPath,{...shift,employeeId:'E004',endTime:'00:00'});
+ assert.equal(midnight.status,201);
+ assert.ok(!(await followingIds(admin)).includes(midnight.data.id));
+ assert.equal((await admin(shiftPath,{action:'cancel',id:midnight.data.id})).status,200);
  const unrelated=await admin(shiftPath,{...shift,employeeId:'E004'});assert.equal(unrelated.status,201);
  for(const c of [emp,man]){
   const list=(await c(window)).data;
@@ -101,7 +109,8 @@ try{
  const firstPage=(await admin(window)).data;
  assert.equal(firstPage.items.length,25);assert.ok(firstPage.nextCursor);
  const secondPage=window+'&cursor='+encodeURIComponent(firstPage.nextCursor);
- assert.equal((await admin(secondPage)).data.items.length,2);
+ assert.equal((await admin(secondPage)).data.items.length,3);
+ assert.equal((await admin(secondPage.replace(window,followingDay))).status,400);
  assert.equal((await man(secondPage)).status,400);
  assert.equal((await client('https://cross-origin.example')(shiftPath,shift)).status,403);
  const fixture='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cQ1QAAAAASUVORK5CYII=';

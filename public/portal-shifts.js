@@ -2,7 +2,7 @@
 const shiftUI=(()=>{
  const definition=['Shift schedule','جدول الورديات','Plan and review upcoming shifts in Cairo time.','خطّط للورديات القادمة وراجعها بتوقيت القاهرة.'];
  function render({L,esc,heading,card,info,field}){
-  return heading('shifts')+info(L('Dates are shift start dates in Cairo. Shifts are planned work, not attendance or payroll records.','التواريخ هي تواريخ بداية الورديات بتوقيت القاهرة. الورديات عمل مخطط وليست سجلات حضور أو رواتب.'))+
+  return heading('shifts')+info(L('The schedule includes shifts that overlap the selected dates in Cairo. The table shows the original start date. Shifts are planned work, not attendance or payroll records.','يعرض الجدول الورديات التي تتداخل مع التواريخ المحددة بتوقيت القاهرة. ويظهر تاريخ البدء الأصلي لكل وردية. الورديات عمل مخطط وليست سجلات حضور أو رواتب.'))+
    card(L('Schedule','الجدول'),'<form class="form" id="shift-window"><div class="form-grid">'+
     field('start',L('From','من'),{type:'date',required:true})+field('end',L('Through','إلى'),{type:'date',required:true})+
     '</div><button type="submit" class="btn">'+esc(L('Show shifts','عرض الورديات'))+'</button></form><p role="status" id="shift-status"></p><div id="shift-results"></div>'+
@@ -41,7 +41,7 @@ const shiftUI=(()=>{
      data.items.map(r=>'<tr><td>'+esc(r.employee)+'</td><td><bdi>'+esc(r.date)+'</bdi></td><td><bdi>'+esc(r.startTime+' – '+r.endTime)+'</bdi>'+(r.overnight?' '+esc(L('(next day)','(اليوم التالي)')):'')+'</td><td>'+
       esc(r.cancelled?L('Cancelled','ملغاة'):L('Scheduled','مجدولة'))+'</td><td>'+
       (r.canCancel?'<button type="button" class="btn sm danger" data-shift-cancel="'+esc(r.id)+'">'+esc(L('Cancel shift','إلغاء الوردية'))+'</button>':'—')+'</td></tr>').join('')+
-     '</tbody></table></div>':'<p>'+esc(L('No shifts start in this date range.','لا تبدأ أي ورديات خلال هذه الفترة.'))+'</p>';
+     '</tbody></table></div>':'<p>'+esc(L('No shifts overlap this date range.','لا توجد ورديات تتداخل مع هذه الفترة.'))+'</p>';
     q('shift-pages').hidden=trail.length===1&&!nextCursor;prev.disabled=trail.length===1;next.disabled=!nextCursor;
     status.textContent='';return true;
    }catch(e){if(form.isConnected&&token===generation){output.textContent='';q('shift-pages').hidden=true;status.textContent=e.status===400?L('Choose a date range of one to 31 days.','اختر فترة من يوم واحد إلى ٣١ يومًا.'):msg(e);}return false;}
