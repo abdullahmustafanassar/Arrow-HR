@@ -127,6 +127,13 @@ export default {
   const file=portal?'/portal.html':path==='/'?'/index.html':path==='/ar/'?'/ar.html':path;
   const asset=await env.ASSETS.fetch(new Request(new URL(file,request.url),{method:request.method}));
   const h=new Headers(asset.headers);for(const [k,v] of Object.entries(security))h.set(k,v);
+  if(asset.ok&&url.origin==='https://hr.arrowsolutions-eg.com'&&['/','/ar/'].includes(path)&&!request.url.includes('?')){
+   h.set('Referrer-Policy','no-referrer');
+   h.set('Content-Security-Policy',security['Content-Security-Policy']
+    .replace("img-src 'self' data:","img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com")
+    .replace("connect-src 'self'","connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://www.google.com")
+    +"; script-src-elem 'self' https://www.googletagmanager.com");
+  }
   if(portal||path==='/demo-inbox.html'||url.hostname.endsWith('.workers.dev'))h.set('X-Robots-Tag','noindex, nofollow');
   if(portal)h.set('Cache-Control','private, no-store');
   return new Response(asset.body,{status:asset.status,headers:h});
