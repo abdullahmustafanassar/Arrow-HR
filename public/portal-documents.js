@@ -8,7 +8,7 @@ const documentUI=(()=>{
   return heading('documents')+card(hosted?L('Upload private documents','رفع الوثائق الخاصة'):L('Upload a fictional document','رفع وثيقة تجريبية'),info(hosted?L('Select up to five PDF, PNG, JPG or JPEG files, up to 2 MB each. Only you can download these files.','اختر ما يصل إلى خمسة ملفات PDF أو PNG أو JPG أو JPEG بحد أقصى ٢ ميجابايت للملف. يمكنك وحدك تنزيلها.'):mimeMode?L('Use only sample PDF, PNG, JPG or JPEG files in this local preview.','استخدم ملفات PDF أو PNG أو JPG أو JPEG تجريبية فقط في هذه المعاينة المحلية.'):L('This preview accepts only the example PDF below. Do not upload personal or employee files.','تقبل هذه النسخة التجريبية ملف PDF أدناه فقط. لا ترفع ملفات شخصية أو وثائق موظفين.'),true)+
    (hosted?'':'<p><a class="btn" href="'+path+'/fixture" download>'+t('Download the example PDF','نزّل ملف PDF التجريبي')+'</a></p>')+
    '<form class="form" id="document-upload">'+field('category',L('Category','الفئة'),{options:Object.entries(names).map(([k,label])=>[k,L(...label)])})+
-   '<label class="field"><span>'+t(...(hosted?['Files','الملفات']:['Sample files','ملفات تجريبية']))+'</span><input type="file" name="file" '+(mimeMode?'multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"':'accept="application/pdf,.pdf"')+' required></label>'+
+   uploadUI.render({L,esc,name:'file',label:hosted?L('Files','الملفات'):L('Sample files','ملفات تجريبية'),kind:mimeMode?'documents':'fixture',required:true})+
    '<button class="btn primary" type="submit">'+t('Upload document','رفع الوثيقة')+'</button><p id="document-status" role="status" aria-live="polite"></p></form>')+
    card(L('Private documents','الوثائق الخاصة'),'<div id="document-results" aria-busy="true"></div>');
  }
@@ -27,10 +27,11 @@ const documentUI=(()=>{
    finally{box.setAttribute('aria-busy','false');}
   };
   form.addEventListener('submit', async e=>{
-   e.preventDefault();const files=Array.from(form.elements.file.files),button=form.querySelector('button[type=submit]');
-   if(!files.length||button.disabled)return;
+   e.preventDefault();const files=uploadUI.files(form,'file'),button=form.querySelector('button[type=submit]');
+   if(button.disabled)return;
+   if(!files.length){note.textContent=L('Choose a file first.','اختر ملفًا أولًا.');form.elements.file.focus();return;}
    if(files.length>5){note.textContent=L('Choose up to five files.','اختر خمسة ملفات على الأكثر.');return;}
-   button.disabled=true;note.textContent=L('Uploading…','جارٍ الرفع…');
+   button.disabled=true;uploadUI.setBusy(form,true);note.textContent=L('Uploading…','جارٍ الرفع…');
    let uploaded=0,rejected=0,failed=0;
    try{
     for(const file of files){
@@ -41,11 +42,11 @@ const documentUI=(()=>{
       if(r.ok)uploaded++;else if([415,422].includes(r.status))rejected++;else failed++;
      }catch{failed++;}
     }
-    if(uploaded)form.reset();
+    if(uploaded){form.reset();uploadUI.clear(form);}
     note.textContent=mimeMode?L(uploaded+' uploaded, '+rejected+' wrong file type, '+failed+' not uploaded.',uploaded+' تم رفعها، '+rejected+' بنوع غير مقبول، '+failed+' لم تُرفع.'):
       uploaded?L('Fictional document uploaded.','تم رفع الوثيقة التجريبية.'):rejected?L('Upload the example PDF provided above.','ارفع ملف PDF التجريبي المتاح أعلاه.'):L('Could not upload. Check your session and try again.','تعذّر الرفع. تحقّق من الجلسة وحاول مجددًا.');
     await load();
-   }finally{button.disabled=false;}
+   }finally{uploadUI.setBusy(form,false);button.disabled=false;}
   });
   box.addEventListener('click',async e=>{
    const control=e.target.closest('button[data-doc-delete]');if(!control||control.disabled)return;
