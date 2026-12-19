@@ -48,6 +48,26 @@ try{
  assert.equal((await action(emp,'leave','approve',{id:leave.id})).status,403);
  const decision=await action(man,'leave','approve',{id:leave.id});
  assert.equal(decision.status,200);assert.ok(decision.data.records.vacations.some(r=>r.id===leave.id));
+ const annualRequest=async(title,start,end=start)=>{
+  const response=await action(emp,'leave','request',{title,start,end});
+  assert.equal(response.status,200);
+  return response.data.records.leave.find(r=>r.title===title).id;
+ };
+ assert.equal((await action(admin,'settings','update',{leaveDays:2})).status,200);
+ for(const date of ['2041-01-02','2041-01-03']){
+  const id=await annualRequest('Existing annual '+date,date);
+  assert.equal((await action(man,'leave','approve',{id})).status,200);
+ }
+ const fullYear=await annualRequest('Cross-year into full balance','2040-12-31','2041-01-01');
+ assert.equal((await action(man,'leave','approve',{id:fullYear})).status,409);
+ assert.equal((await emp('/api/state')).data.records.leave.find(r=>r.id===fullYear).status,'pending');
+ assert.equal((await action(admin,'settings','update',{leaveDays:1})).status,200);
+ const split=await annualRequest('Cross-year with room in both years','2035-12-31','2036-01-01');
+ assert.equal((await action(man,'leave','approve',{id:split})).status,200);
+ const repeat=await annualRequest('Following year already charged','2036-01-02');
+ assert.equal((await action(man,'leave','approve',{id:repeat})).status,409);
+ assert.equal((await action(admin,'settings','update',{leaveDays:21})).status,200);
+
  let payroll=await action(admin,'salary','calculate',{title:'Reconciliation fixture',base:100.50,allowances:5.10,deductions:6.15,currency:'USD',period:month});
  assert.equal(payroll.status,200);
  const p=payroll.data.records.payroll.find(r=>r.title==='Reconciliation fixture');
