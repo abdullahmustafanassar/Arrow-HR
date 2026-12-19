@@ -243,15 +243,23 @@ function attendance(req,res,u,a,d,s){
  const old=JSON.parse(open.data);
  return change(u,open,'complete',{...old,checkOut:at,workedMinutes:Math.floor((Date.parse(at)-Date.parse(old.checkIn))/60000),checkoutVerification:verification});
 }
+function leaveDaysByYear(start,end,workweek){
+ const years={};
+ for(let day=new Date(start);day<=new Date(end);day.setUTCDate(day.getUTCDate()+1)){
+  const year=day.toISOString().slice(0,4);
+  years[year]=(years[year]||0)+(workweek.includes(day.getUTCDay())?1:0);
+ }
+ return years;
+}
 function leave(u,a,d,s){
  if(['request','create'].includes(a)){
   const start=dt(d.start),end=dt(d.end),type=txt(d.type||'Annual leave',70);
   if(end<start||Date.parse(end)-Date.parse(start)>366*86400000)fail('Select a valid leave range.');
-  let days=0;for(let day=new Date(start);day<=new Date(end);day.setUTCDate(day.getUTCDate()+1))if(s.workweek.includes(day.getUTCDay()))days++;
+  const daysByYear=leaveDaysByYear(start,end,s.workweek),days=Object.values(daysByYear).reduce((sum,n)=>sum+n,0);
   if(!days)fail('The range has no configured work days.');
   const match=one("SELECT id FROM records WHERE tenant=? AND module='leave' AND owner=? AND status IN ('pending','approved') AND json_extract(data,'$.start')<=? AND json_extract(data,'$.end')>=?",u.tenant,u.id,end,start);
   if(match)fail('An existing request overlaps these dates.',409);
-  return attributedAdd(u,'leave',txt(d.title||type),'pending',{employee:u.name,start,end,type,days,policyRevision:activePolicy(u.tenant)?.seq??0},start,end);
+  return attributedAdd(u,'leave',txt(d.title||type),'pending',{employee:u.name,start,end,type,days,daysByYear,policyRevision:activePolicy(u.tenant)?.seq??0},start,end);
  }
  const r=find(u,'leave',d.id);if(r.status!=='pending')fail('Only pending requests can be changed.',409);
  if(a==='cancel'){if(r.owner!==u.id)fail('Only the requester can cancel this request.',403);return change(u,r,'cancelled');}
@@ -260,9 +268,19 @@ function leave(u,a,d,s){
  const x=JSON.parse(r.data);
  if(a==='approve')shifts.checkLeaveApproval(u,r.owner,x.start,x.end);
  if(a==='approve'&&x.type.toLowerCase().includes('annual')){
-  const year=x.start.slice(0,4);
-  const used=one("SELECT coalesce(sum(json_extract(data,'$.days')),0) AS n FROM records WHERE tenant=? AND module='leave' AND owner=? AND status='approved' AND substr(json_extract(data,'$.start'),1,4)=? AND lower(json_extract(data,'$.type')) LIKE '%annual%'",u.tenant,r.owner,year).n;
-  if(used+x.days>(recordPolicy(r)||s).leaveDays)fail('The request exceeds the configured annual allowance.',409);
+  const policy=recordPolicy(r)||s;
+  const allocation=(row,data)=>{
+   if(data.daysByYear)return data.daysByYear;
+   if(data.start.slice(0,4)===data.end.slice(0,4))return {[data.start.slice(0,4)]:data.days};
+   const estimated=leaveDaysByYear(data.start,data.end,(recordPolicy(row)||s).workweek);
+   // A legacy record without a reconstructible split must not undercharge either year.
+   return Object.values(estimated).reduce((sum,n)=>sum+n,0)===data.days
+    ?estimated:Object.fromEntries(Object.keys(estimated).map(year=>[year,data.days]));
+  };
+  const requested=allocation(r,x), used={};
+  const approved=all("SELECT * FROM records WHERE tenant=? AND module='leave' AND owner=? AND status='approved' AND json_extract(data,'$.start')<=? AND json_extract(data,'$.end')>=? AND lower(json_extract(data,'$.type')) LIKE '%annual%'",u.tenant,r.owner,x.end.slice(0,4)+'-12-31',x.start.slice(0,4)+'-01-01');
+  for(const row of approved)for(const [year,n] of Object.entries(allocation(row,JSON.parse(row.data))))used[year]=(used[year]||0)+n;
+  if(Object.entries(requested).some(([year,n])=>n>0&&(used[year]||0)+n>policy.leaveDays))fail('The request exceeds the configured annual allowance.',409);
  }
  return change(u,r,a==='approve'?'approved':'rejected');
 }
